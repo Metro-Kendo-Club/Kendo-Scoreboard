@@ -70,7 +70,8 @@ function describeOne(e: MatchEvent, ctx: EventContext, bySeq: Map<number, MatchE
   switch (e.type) {
     case 'match_loaded': {
       const n = e.payload.courtId !== null ? ctx.courtNumber?.(e.payload.courtId) : null;
-      return `Match loaded${n ? ` on court ${n}` : ''} (${formatClock(e.payload.rules.matchTimeMs)}, first to ${e.payload.rules.pointsToWin})`;
+      const bouts = e.payload.format === 'team' ? `, ${e.payload.boutCount} bouts` : '';
+      return `Match loaded${n ? ` on court ${n}` : ''} (${formatClock(e.payload.rules.matchTimeMs)}, first to ${e.payload.rules.pointsToWin}${bouts})`;
     }
     case 'point_scored':
       return `${who(ctx, e.payload.side)} scored ${TECHNIQUE_NAMES[e.payload.technique]}`;
@@ -92,6 +93,13 @@ function describeOne(e: MatchEvent, ctx: EventContext, bySeq: Map<number, MatchE
       return 'Encho started';
     case 'winner_declared':
       return `${who(ctx, e.payload.side)} declared winner by ${e.payload.resultType}: ${e.payload.reason}`;
+    case 'bout_completed': {
+      const r = e.payload.result;
+      const bout = `Bout ${e.boutIndex + 1} finished`;
+      return r.winner === null
+        ? `${bout}: hikiwake (draw)`
+        : `${bout}: ${who(ctx, r.winner)} wins (${RESULT_LABELS[r.resultType]})`;
+    }
     case 'match_completed': {
       const o = e.payload.outcome;
       return `Match finished: ${who(ctx, o.winner)} wins (${RESULT_LABELS[o.resultType]})`;

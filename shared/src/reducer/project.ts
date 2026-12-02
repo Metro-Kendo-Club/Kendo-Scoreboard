@@ -45,8 +45,9 @@ export function applyEvent(state: MatchState, e: MatchEvent): MatchState {
       return {
         ...next,
         loaded: true,
+        format: e.payload.format,
         rules: e.payload.rules,
-        bouts: [newBout(e.payload.rules)],
+        bouts: Array.from({ length: e.payload.boutCount }, () => newBout(e.payload.rules)),
         activeBout: 0,
       };
 
@@ -127,6 +128,12 @@ export function applyEvent(state: MatchState, e: MatchEvent): MatchState {
           reason: e.payload.reason,
         },
       }));
+
+    case 'bout_completed': {
+      const done = bout((b) => ({ ...b, result: e.payload.result, resultSeq: e.seq }));
+      // The last bout stays active, finished, until the team result is confirmed.
+      return { ...done, activeBout: Math.min(e.boutIndex + 1, done.bouts.length - 1) };
+    }
 
     case 'match_completed':
       return { ...next, completed: true, finalOutcome: e.payload.outcome };

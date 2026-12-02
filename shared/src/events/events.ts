@@ -1,6 +1,12 @@
 import { z } from 'zod';
 import { rulesConfigSchema } from '../domain/rules.js';
-import { DECLARABLE_RESULT_TYPES, RESULT_TYPES, SIDES, TECHNIQUES } from '../domain/types.js';
+import {
+  DECLARABLE_RESULT_TYPES,
+  MATCH_FORMATS,
+  RESULT_TYPES,
+  SIDES,
+  TECHNIQUES,
+} from '../domain/types.js';
 
 const side = z.enum(SIDES);
 
@@ -10,6 +16,11 @@ export const outcomeSchema = z.object({
   reason: z.string().max(500).nullable(),
 });
 
+const boutResultSchema = z.union([
+  outcomeSchema,
+  z.object({ winner: z.null(), resultType: z.literal('hikiwake'), reason: z.null() }),
+]);
+
 const entryPair = z.object({
   red: z.number().int().nullable(),
   white: z.number().int().nullable(),
@@ -17,7 +28,13 @@ const entryPair = z.object({
 
 /** Payload schema for every event type. Keys are the event `type`. */
 export const eventPayloadSchemas = {
-  match_loaded: z.object({ rules: rulesConfigSchema, courtId: z.number().int().nullable() }),
+  match_loaded: z.object({
+    rules: rulesConfigSchema,
+    courtId: z.number().int().nullable(),
+    format: z.enum(MATCH_FORMATS).default('individual'),
+    /** One for an individual match; one per position for a team match. */
+    boutCount: z.number().int().min(1).max(10).default(1),
+  }),
   point_scored: z.object({ side, technique: z.enum(TECHNIQUES) }),
   hansoku_given: z.object({ side }),
   /** Derived: emitted with every Nth hansoku; `causedBySeq` points at that hansoku. */
@@ -33,6 +50,8 @@ export const eventPayloadSchemas = {
     resultType: z.enum(DECLARABLE_RESULT_TYPES),
     reason: z.string().trim().min(1).max(500),
   }),
+  /** Team matches: the current bout ended; play moves on to the next bout. */
+  bout_completed: z.object({ result: boutResultSchema }),
   match_completed: z.object({ outcome: outcomeSchema }),
   event_undone: z.object({ targetSeq: z.number().int().positive() }),
   admin_edit: z.discriminatedUnion('kind', [
@@ -94,4 +113,5 @@ export const UNDOABLE_EVENT_TYPES: ReadonlySet<EventType> = new Set<EventType>([
   'time_set',
   'encho_started',
   'winner_declared',
+  'bout_completed',
 ]);

@@ -61,3 +61,6 @@ export interface Outcome {
   resultType: ResultType;
   reason: string | null;
 }
+
+/** How one bout of a team match ended: a win, or hikiwake (a draw, no winner). */
+export type BoutResult = Outcome | { winner: null; resultType: 'hikiwake'; reason: null };

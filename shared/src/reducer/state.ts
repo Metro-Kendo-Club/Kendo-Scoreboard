@@ -1,5 +1,5 @@
 import { DEFAULT_RULES, type RulesConfig } from '../domain/rules.js';
-import type { MatchFormat, Outcome, Phase, PointKind, Side } from '../domain/types.js';
+import type { BoutResult, MatchFormat, Outcome, Phase, PointKind, Side } from '../domain/types.js';
 import { countdownTimer, type TimerState } from '../timer/timer.js';
 
 export interface ScoredPoint {
@@ -22,6 +22,10 @@ export interface BoutState {
   points: ScoredPoint[];
   hansoku: Record<Side, number>;
   declared: Outcome | null;
+  /** Team matches: set by `bout_completed`; absent in states cached before team matches. */
+  result?: BoutResult | null;
+  /** Seq of the `bout_completed` event, so undo can tell it apart. */
+  resultSeq?: number | null;
 }
 
 export interface MatchState {
@@ -49,6 +53,8 @@ export const newBout = (rules: RulesConfig): BoutState => ({
   points: [],
   hansoku: { red: 0, white: 0 },
   declared: null,
+  result: null,
+  resultSeq: null,
 });
 
 export const initialMatchState = (): MatchState => ({

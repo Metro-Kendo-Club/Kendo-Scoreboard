@@ -1,19 +1,38 @@
 import type { RulesConfig } from '../domain/rules.js';
 import {
   opponentOf,
+  type BoutResult,
   type DeclarableResultType,
+  type MatchFormat,
   type Outcome,
   type Side,
   type Technique,
 } from '../domain/types.js';
 import type { EventType, MatchEvent, MatchEventOf } from '../events/events.js';
 import { isTimerAtZero, timerValueMs } from '../timer/timer.js';
-import { activeBout, boutOutcome, canStartEncho, isDecisive, matchOutcome } from './selectors.js';
+import {
+  activeBout,
+  boutOutcome,
+  boutResult,
+  canDrawBout,
+  canStartEncho,
+  HIKIWAKE,
+  isBoutFinished,
+  isDecisive,
+  matchOutcome,
+} from './selectors.js';
 import type { MatchState } from './state.js';
 
 /** Commands understood by the decider. Wire commands are mapped onto these by the server. */
 export type MatchCommand =
-  | { type: 'load'; rules: RulesConfig; courtId: number | null }
+  | {
+      type: 'load';
+      rules: RulesConfig;
+      courtId: number | null;
+      /** Defaults to an individual match with one bout. */
+      format?: MatchFormat;
+      boutCount?: number;
+    }
   | { type: 'score'; side: Side; technique: Technique }
   | { type: 'hansoku'; side: Side }
   | { type: 'startTimer' }
@@ -25,6 +44,8 @@ export type MatchCommand =
   | { type: 'undo' }
   | { type: 'startEncho' }
   | { type: 'declareWinner'; side: Side; resultType: DeclarableResultType; reason: string }
+  /** Team matches: finish the current bout with its result, or as hikiwake (`draw`). */
+  | { type: 'completeBout'; draw: boolean }
   | { type: 'completeMatch' }
   | { type: 'adminSetResult'; outcome: Outcome; note: string }
   /** Log a change of competitors; the match row itself is updated by the server. */
@@ -48,6 +69,8 @@ export type DecideErrorCode =
   | 'ENCHO_NOT_ALLOWED'
   | 'NO_OUTCOME'
   | 'MATCH_STARTED'
+  | 'BOUT_COMPLETED'
+  | 'BOUT_STARTED'
   | 'INVALID';
 
 export interface DecideError {
@@ -122,7 +145,10 @@ export function decide(state: MatchState, cmd: MatchCommand, now: number): Decid
     if (state.completed || state.override)
       return fail('MATCH_COMPLETED', 'Match is already completed');
     if (state.loaded) return fail('ALREADY_LOADED', 'Match is already loaded');
-    batch.add('match_loaded', { rules: cmd.rules, courtId: cmd.courtId });
+    const format = cmd.format ?? 'individual';
+    const boutCount = format === 'team' ? (cmd.boutCount ?? 0) : 1;
+    if (boutCount < 1) return fail('INVALID', 'A team match needs at least one bout');
+    batch.add('match_loaded', { rules: cmd.rules, courtId: cmd.courtId, format, boutCount });
     return batch.result();
   }
 
@@ -130,6 +156,10 @@ export function decide(state: MatchState, cmd: MatchCommand, now: number): Decid
   if (!state.loaded || !bout) return fail('NOT_LOADED', 'No match is loaded');
   if (state.completed || state.override)
     return fail('MATCH_COMPLETED', 'Match is already completed');
+
+  if (isBoutFinished(bout) && cmd.type !== 'undo' && cmd.type !== 'completeMatch') {
+    return fail('BOUT_COMPLETED', 'Every bout is finished; confirm the team result');
+  }
 
   const outcome = boutOutcome(bout, state.rules);
   const stopIfRunning = () => {
@@ -196,6 +226,13 @@ export function decide(state: MatchState, cmd: MatchCommand, now: number): Decid
     case 'undo': {
       const target = state.undoStack.at(-1);
       if (target === undefined) return fail('NOTHING_TO_UNDO', 'Nothing to undo');
+      const previous = state.bouts[state.activeBout - 1];
+      if (previous?.resultSeq === target && bout.started) {
+        return fail(
+          'BOUT_STARTED',
+          'The next bout has started, so the previous bout can no longer be undone here',
+        );
+      }
       batch.add('event_undone', { targetSeq: target });
       return batch.result();
     }
@@ -214,6 +251,23 @@ export function decide(state: MatchState, cmd: MatchCommand, now: number): Decid
       if (!reason) return fail('INVALID', 'A reason is required');
       stopIfRunning();
       batch.add('winner_declared', { side: cmd.side, resultType: cmd.resultType, reason });
+      return batch.result();
+    }
+
+    case 'completeBout': {
+      if (state.format !== 'team') return fail('INVALID', 'Only team matches have bouts');
+      if (bout.timer.running) return fail('TIMER_RUNNING', 'Stop the timer first');
+      let result: BoutResult | null;
+      if (cmd.draw) {
+        if (!canDrawBout(state)) {
+          return fail('INVALID', 'Hikiwake needs time up with equal points');
+        }
+        result = HIKIWAKE;
+      } else {
+        result = boutResult(bout, state.rules);
+      }
+      if (!result) return fail('NO_OUTCOME', 'The bout has no result yet');
+      batch.add('bout_completed', { result });
       return batch.result();
     }
 

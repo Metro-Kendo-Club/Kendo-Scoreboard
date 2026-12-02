@@ -92,3 +92,20 @@ describe('operator command schema', () => {
       expect(operatorCommandSchema.safeParse(c).success, JSON.stringify(c)).toBe(false);
   });
 });
+
+describe('match_loaded from before team matches', () => {
+  it('reads as an individual match with one bout', () => {
+    const e = parseMatchEvent({
+      seq: 1,
+      at: 1,
+      boutIndex: 0,
+      causedBySeq: null,
+      type: 'match_loaded',
+      payload: { rules: {}, courtId: 1 },
+    });
+    expect(e.type === 'match_loaded' && [e.payload.format, e.payload.boutCount]).toEqual([
+      'individual',
+      1,
+    ]);
+  });
+});

@@ -45,6 +45,8 @@ function toMatchCommand(cmd: OperatorCommand): MatchCommand {
       return { type: 'adjustTime', deltaMs: cmd.deltaMs };
     case 'setTime':
       return { type: 'setTime', ms: cmd.ms };
+    case 'completeBout':
+      return { type: 'completeBout', draw: cmd.draw };
     case 'declareWinner':
       return {
         type: 'declareWinner',
@@ -106,7 +108,13 @@ export class MatchService {
     return this.apply(
       matchId,
       courtId,
-      { type: 'load', rules: this.rulesFor(match.divisionId), courtId },
+      {
+        type: 'load',
+        rules: this.rulesFor(match.divisionId),
+        courtId,
+        format: match.format,
+        boutCount: match.format === 'team' ? this.teamSizeFor(match.divisionId) : 1,
+      },
       clientCmdId,
     );
   }
@@ -137,6 +145,17 @@ export class MatchService {
   dispose(): void {
     for (const t of this.expiryTimers.values()) clearTimeout(t);
     this.expiryTimers.clear();
+  }
+
+  /** Bouts in a team match: one per position of the division's team size. */
+  private teamSizeFor(divisionId: number | null): number {
+    if (divisionId === null) return 5;
+    const row = this.db
+      .select({ teamSize: divisions.teamSize })
+      .from(divisions)
+      .where(eq(divisions.id, divisionId))
+      .get();
+    return row?.teamSize === 3 ? 3 : 5;
   }
 
   private rulesFor(divisionId: number | null): RulesConfig {

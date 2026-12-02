@@ -2,6 +2,7 @@ import type { Outcome, Phase, PointKind, Side } from '../domain/types.js';
 import {
   activeBout,
   canStartEncho,
+  isBoutFinished,
   isDecisive,
   matchOutcome,
   matchProgress,
@@ -71,7 +72,8 @@ export function matchView(snapshot: CourtSnapshot, serverNow: number): MatchView
 
   const outcome = matchOutcome(state);
   const completed = state.completed || state.override !== null;
-  const decisive = isDecisive(outcome);
+  // A finished bout (team matches) takes no more scoring, like a decided match.
+  const decisive = isDecisive(outcome) || isBoutFinished(bout);
   const timerMs = timerValueMs(bout.timer, serverNow);
 
   const sideView = (side: Side): SideView => ({

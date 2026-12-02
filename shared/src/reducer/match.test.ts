@@ -515,3 +515,161 @@ describe('admin player changes', () => {
     ).toBe('MATCH_STARTED');
   });
 });
+
+describe('team matches', () => {
+  const team = (rules: Partial<typeof DEFAULT_RULES> = {}, boutCount = 5) => {
+    const h = new MatchHarness({}, false);
+    h.ok({
+      type: 'load',
+      rules: { ...DEFAULT_RULES, matchTimeMs: 3 * MIN, enchoEnabled: false, ...rules },
+      courtId: 1,
+      format: 'team',
+      boutCount,
+    });
+    return h;
+  };
+  const runOut = (h: MatchHarness) => {
+    h.ok({ type: 'startTimer' });
+    h.advance(h.state.rules.matchTimeMs);
+    h.ok({ type: 'expireTimer' });
+  };
+
+  it('plays every bout in order with wins, hikiwake, a lead at time and hantei', () => {
+    const h = team();
+    expect(h.state.bouts).toHaveLength(5);
+    expect(matchProgress(h.state)).toBe('ready');
+
+    // Senpo: red ippon-gachi 2-0.
+    h.ok({ type: 'score', side: 'red', technique: 'men' });
+    h.ok({ type: 'score', side: 'red', technique: 'kote' });
+    h.ok({ type: 'completeBout', draw: false });
+    expect(h.state.activeBout).toBe(1);
+
+    // Jiho: 1-1 at time, no encho → hikiwake without the operator choosing it.
+    h.ok({ type: 'score', side: 'white', technique: 'do' });
+    h.ok({ type: 'score', side: 'red', technique: 'men' });
+    runOut(h);
+    expect(matchProgress(h.state)).toBe('in_progress');
+    h.ok({ type: 'completeBout', draw: false });
+
+    // Chuken: white leads 1-0 at time.
+    h.ok({ type: 'score', side: 'white', technique: 'tsuki' });
+    runOut(h);
+    h.ok({ type: 'completeBout', draw: false });
+
+    // Fukusho: 0-0, decided by hantei for white.
+    runOut(h);
+    h.ok({ type: 'declareWinner', side: 'white', resultType: 'decision', reason: 'Hantei 2-1' });
+    h.ok({ type: 'completeBout', draw: false });
+
+    // Taisho: red 2-0, the last bout stays active and finished.
+    h.ok({ type: 'score', side: 'red', technique: 'do' });
+    h.ok({ type: 'score', side: 'red', technique: 'do' });
+    h.ok({ type: 'completeBout', draw: false });
+
+    expect(h.state.bouts.map((b) => [b.result?.winner, b.result?.resultType])).toEqual([
+      ['red', 'points'],
+      [null, 'hikiwake'],
+      ['white', 'time'],
+      ['white', 'decision'],
+      ['red', 'points'],
+    ]);
+    // Points stayed in the bout they were scored in.
+    expect(h.state.bouts.map((b) => `${scoreOf(b, 'red')}-${scoreOf(b, 'white')}`)).toEqual([
+      '2-0',
+      '1-1',
+      '0-1',
+      '0-0',
+      '2-0',
+    ]);
+    expect(h.state.activeBout).toBe(4);
+    expect(matchProgress(h.state)).toBe('decided');
+    expect(h.err({ type: 'score', side: 'white', technique: 'men' })).toBe('BOUT_COMPLETED');
+    expect(h.err({ type: 'completeBout', draw: false })).toBe('BOUT_COMPLETED');
+    // The team result is MKC-169; until then a team match has no match outcome.
+    expect(matchOutcome(h.state)).toBeNull();
+    // The log replays to the same state.
+    expect(projectMatch(h.events)).toEqual(h.state);
+  });
+
+  it('counts hansoku per bout, not across the team match', () => {
+    const h = team();
+    h.ok({ type: 'hansoku', side: 'red' });
+    h.ok({ type: 'score', side: 'white', technique: 'men' });
+    h.ok({ type: 'score', side: 'white', technique: 'men' });
+    h.ok({ type: 'completeBout', draw: false });
+    h.ok({ type: 'hansoku', side: 'red' });
+    expect(h.bout.hansoku.red).toBe(1);
+    expect(scoreOf(h.bout, 'white')).toBe(0);
+    h.ok({ type: 'hansoku', side: 'red' });
+    expect(scoreOf(h.bout, 'white')).toBe(1);
+  });
+
+  it('only finishes a bout that has a result, or a tie at time as hikiwake', () => {
+    const h = team({ enchoEnabled: true, enchoTimeMs: MIN });
+    expect(h.err({ type: 'completeBout', draw: false })).toBe('NO_OUTCOME');
+    h.ok({ type: 'score', side: 'red', technique: 'men' });
+    h.ok({ type: 'startTimer' });
+    expect(h.err({ type: 'completeBout', draw: false })).toBe('TIMER_RUNNING');
+    h.advance(3 * MIN);
+    h.ok({ type: 'expireTimer' });
+    // Red leads at time: not a draw.
+    expect(h.err({ type: 'completeBout', draw: true })).toBe('INVALID');
+
+    const tied = team({ enchoEnabled: true, enchoTimeMs: MIN });
+    runOut(tied);
+    // With encho allowed a 0-0 bout is not over by itself, but can be called hikiwake.
+    expect(tied.err({ type: 'completeBout', draw: false })).toBe('NO_OUTCOME');
+    expect(canStartEncho(tied.state)).toBe(true);
+    tied.ok({ type: 'startEncho' });
+    tied.ok({ type: 'startTimer' });
+    tied.advance(MIN);
+    tied.ok({ type: 'expireTimer' });
+    // A 1-minute encho with no point: hikiwake (or hantei via declareWinner).
+    tied.ok({ type: 'completeBout', draw: true });
+    expect(tied.state.bouts[0]!.result).toEqual({
+      winner: null,
+      resultType: 'hikiwake',
+      reason: null,
+    });
+
+    const encho = team({ enchoEnabled: true, enchoTimeMs: MIN });
+    runOut(encho);
+    encho.ok({ type: 'startEncho' });
+    encho.ok({ type: 'score', side: 'white', technique: 'kote' });
+    encho.ok({ type: 'completeBout', draw: false });
+    expect(encho.state.bouts[0]!.result?.resultType).toBe('encho');
+  });
+
+  it('undoes across a bout boundary until the next bout has started', () => {
+    const h = team();
+    h.ok({ type: 'score', side: 'red', technique: 'men' });
+    h.ok({ type: 'score', side: 'red', technique: 'men' });
+    h.ok({ type: 'completeBout', draw: false });
+    h.ok({ type: 'score', side: 'white', technique: 'do' });
+
+    h.ok({ type: 'undo' }); // the point in bout 2
+    expect(h.state.activeBout).toBe(1);
+    expect(scoreOf(h.bout, 'white')).toBe(0);
+    h.ok({ type: 'undo' }); // finishing bout 1
+    expect(h.state.activeBout).toBe(0);
+    expect(h.bout.result).toBeNull();
+    h.ok({ type: 'undo' }); // red's second point: bout 1 is open again
+    expect(scoreOf(h.bout, 'red')).toBe(1);
+
+    h.ok({ type: 'score', side: 'red', technique: 'kote' });
+    h.ok({ type: 'completeBout', draw: false });
+    h.ok({ type: 'startTimer' });
+    expect(h.err({ type: 'undo' })).toBe('BOUT_STARTED');
+    expect(h.state.bouts[0]!.result?.winner).toBe('red');
+  });
+
+  it('keeps individual matches to one bout', () => {
+    const h = new MatchHarness();
+    expect(h.state.bouts).toHaveLength(1);
+    h.ok({ type: 'score', side: 'red', technique: 'men' });
+    h.ok({ type: 'score', side: 'red', technique: 'men' });
+    expect(h.err({ type: 'completeBout', draw: false })).toBe('INVALID');
+    expect(matchOutcome(h.state)?.winner).toBe('red');
+  });
+});
