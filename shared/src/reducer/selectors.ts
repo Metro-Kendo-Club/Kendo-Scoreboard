@@ -144,9 +144,11 @@ export function canStartEncho(state: MatchState): boolean {
   const bout = activeBout(state);
   if (!bout || state.completed || state.override || !state.rules.enchoEnabled) return false;
   if (isBoutFinished(bout)) return false;
+  // Regulation ended level, or a timed encho ran out with no point: encho is played in
+  // sets (e.g. 1 minute at a time) until someone scores.
   return (
-    bout.phase === 'regulation' &&
     bout.timeExpired &&
+    bout.timer.mode === 'down' &&
     !bout.declared &&
     scoreOf(bout, 'red') === scoreOf(bout, 'white')
   );

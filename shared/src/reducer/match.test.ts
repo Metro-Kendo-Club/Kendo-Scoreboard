@@ -391,7 +391,8 @@ describe('encho', () => {
     h.advance(3 * MIN);
     h.ok({ type: 'expireTimer' });
     expect(matchOutcome(h.state)).toBeNull();
-    expect(canStartEncho(h.state)).toBe(false);
+    // Officials choose: another encho set, or hantei.
+    expect(canStartEncho(h.state)).toBe(true);
     h.ok({ type: 'declareWinner', side: 'red', resultType: 'decision', reason: 'Hantei 3-0' });
     expect(matchOutcome(h.state)?.winner).toBe('red');
   });
@@ -400,6 +401,29 @@ describe('encho', () => {
     const h = tiedAtTime();
     h.ok({ type: 'startEncho' });
     expect(h.err({ type: 'startEncho' })).toBe('ENCHO_NOT_ALLOWED');
+  });
+
+  it('plays a timed encho in sets until someone scores, but never with no time limit', () => {
+    const h = tiedAtTime({ enchoTimeMs: MIN });
+    h.ok({ type: 'startEncho' });
+    h.ok({ type: 'startTimer' });
+    h.advance(MIN);
+    h.ok({ type: 'expireTimer' });
+    expect(matchOutcome(h.state)).toBeNull();
+    // Another minute.
+    h.ok({ type: 'startEncho' });
+    expect(timerValueMs(h.bout.timer, h.now)).toBe(MIN);
+    h.ok({ type: 'startTimer' });
+    h.advance(20_000);
+    h.ok({ type: 'score', side: 'white', technique: 'men' });
+    expect(matchOutcome(h.state)).toMatchObject({ winner: 'white', resultType: 'encho' });
+    expect(h.err({ type: 'startEncho' })).toBe('ENCHO_NOT_ALLOWED');
+
+    const unlimited = tiedAtTime();
+    unlimited.ok({ type: 'startEncho' });
+    unlimited.ok({ type: 'startTimer' });
+    unlimited.advance(5 * MIN);
+    expect(unlimited.err({ type: 'startEncho' })).toBe('ENCHO_NOT_ALLOWED');
   });
 
   it('undoing encho restores regulation phase and expired time', () => {
