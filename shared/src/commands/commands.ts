@@ -41,6 +41,7 @@ export const operatorCommandSchema = z.discriminatedUnion('type', [
   }),
   /** Team matches: finish the current bout; `draw` finishes a tie at time as hikiwake. */
   z.object({ ...base, type: z.literal('completeBout'), draw: z.boolean().default(false) }),
+  z.object({ ...base, type: z.literal('startDaihyosen') }),
   z.object({ ...base, type: z.literal('completeMatch') }),
 ]);
 

@@ -135,6 +135,16 @@ export function applyEvent(state: MatchState, e: MatchEvent): MatchState {
       return { ...done, activeBout: Math.min(e.boutIndex + 1, done.bouts.length - 1) };
     }
 
+    case 'daihyosen_started':
+      return {
+        ...next,
+        bouts: [
+          ...next.bouts,
+          { ...newBout(next.rules), phase: 'encho', timer: countupTimer(), daihyosen: true },
+        ],
+        activeBout: next.bouts.length,
+      };
+
     case 'match_completed':
       return { ...next, completed: true, finalOutcome: e.payload.outcome };
 

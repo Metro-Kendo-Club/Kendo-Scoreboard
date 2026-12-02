@@ -15,6 +15,7 @@ import {
   boutOutcome,
   boutResult,
   canDrawBout,
+  canStartDaihyosen,
   canStartEncho,
   HIKIWAKE,
   isBoutFinished,
@@ -46,6 +47,8 @@ export type MatchCommand =
   | { type: 'declareWinner'; side: Side; resultType: DeclarableResultType; reason: string }
   /** Team matches: finish the current bout with its result, or as hikiwake (`draw`). */
   | { type: 'completeBout'; draw: boolean }
+  /** Team matches level after every bout: add one sudden-death bout. */
+  | { type: 'startDaihyosen' }
   | { type: 'completeMatch' }
   | { type: 'adminSetResult'; outcome: Outcome; note: string }
   /** Log a change of competitors; the match row itself is updated by the server. */
@@ -157,7 +160,8 @@ export function decide(state: MatchState, cmd: MatchCommand, now: number): Decid
   if (state.completed || state.override)
     return fail('MATCH_COMPLETED', 'Match is already completed');
 
-  if (isBoutFinished(bout) && cmd.type !== 'undo' && cmd.type !== 'completeMatch') {
+  const afterLastBout = ['undo', 'completeMatch', 'startDaihyosen'];
+  if (isBoutFinished(bout) && !afterLastBout.includes(cmd.type)) {
     return fail('BOUT_COMPLETED', 'Every bout is finished; confirm the team result');
   }
 
@@ -268,6 +272,14 @@ export function decide(state: MatchState, cmd: MatchCommand, now: number): Decid
       }
       if (!result) return fail('NO_OUTCOME', 'The bout has no result yet');
       batch.add('bout_completed', { result });
+      return batch.result();
+    }
+
+    case 'startDaihyosen': {
+      if (!canStartDaihyosen(state)) {
+        return fail('INVALID', 'Daihyosen needs every bout finished with the teams level');
+      }
+      batch.add('daihyosen_started', {});
       return batch.result();
     }
 

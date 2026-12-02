@@ -58,6 +58,7 @@ function toMatchCommand(cmd: OperatorCommand): MatchCommand {
     case 'stopTimer':
     case 'undo':
     case 'startEncho':
+    case 'startDaihyosen':
     case 'completeMatch':
       return { type: cmd.type };
   }

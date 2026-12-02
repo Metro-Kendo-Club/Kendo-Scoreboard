@@ -16,6 +16,7 @@ export const RESULT_LABELS: Record<ResultType, string> = {
   forfeit: 'Forfeit',
   bye: 'Bye',
   admin: 'Admin',
+  team: 'Team result',
 };
 
 /**

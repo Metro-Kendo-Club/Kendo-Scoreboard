@@ -100,6 +100,8 @@ function describeOne(e: MatchEvent, ctx: EventContext, bySeq: Map<number, MatchE
         ? `${bout}: hikiwake (draw)`
         : `${bout}: ${who(ctx, r.winner)} wins (${RESULT_LABELS[r.resultType]})`;
     }
+    case 'daihyosen_started':
+      return 'Daihyosen started';
     case 'match_completed': {
       const o = e.payload.outcome;
       return `Match finished: ${who(ctx, o.winner)} wins (${RESULT_LABELS[o.resultType]})`;

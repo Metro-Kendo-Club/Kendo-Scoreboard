@@ -26,6 +26,8 @@ export interface BoutState {
   result?: BoutResult | null;
   /** Seq of the `bout_completed` event, so undo can tell it apart. */
   resultSeq?: number | null;
+  /** The extra sudden-death bout that settles a level team match. */
+  daihyosen?: boolean;
 }
 
 export interface MatchState {

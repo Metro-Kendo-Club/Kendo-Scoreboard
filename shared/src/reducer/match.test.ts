@@ -3,7 +3,14 @@ import { DEFAULT_RULES } from '../domain/rules.js';
 import { timerValueMs } from '../timer/timer.js';
 import { decide } from './decide.js';
 import { projectMatch, undoneSeqs } from './project.js';
-import { canStartEncho, matchOutcome, matchProgress, scoreOf } from './selectors.js';
+import {
+  canStartDaihyosen,
+  canStartEncho,
+  matchOutcome,
+  matchProgress,
+  scoreOf,
+  teamScore,
+} from './selectors.js';
 import { initialMatchState } from './state.js';
 import { MatchHarness } from './test-harness.js';
 
@@ -586,8 +593,12 @@ describe('team matches', () => {
     expect(matchProgress(h.state)).toBe('decided');
     expect(h.err({ type: 'score', side: 'white', technique: 'men' })).toBe('BOUT_COMPLETED');
     expect(h.err({ type: 'completeBout', draw: false })).toBe('BOUT_COMPLETED');
-    // The team result is MKC-169; until then a team match has no match outcome.
-    expect(matchOutcome(h.state)).toBeNull();
+    // Wins 2–2, so ippon decides: red 2+1+2 = 5, white 1+1 = 2.
+    expect(matchOutcome(h.state)).toEqual({
+      winner: 'red',
+      resultType: 'team',
+      reason: 'Wins 2–2, ippon 5–2',
+    });
     // The log replays to the same state.
     expect(projectMatch(h.events)).toEqual(h.state);
   });
@@ -671,5 +682,88 @@ describe('team matches', () => {
     h.ok({ type: 'score', side: 'red', technique: 'men' });
     expect(h.err({ type: 'completeBout', draw: false })).toBe('INVALID');
     expect(matchOutcome(h.state)?.winner).toBe('red');
+  });
+
+  // Finish the current bout with `side` winning 2-0 by men, or as a 0-0 hikiwake.
+  const playBout = (h: MatchHarness, side: 'red' | 'white' | null) => {
+    if (side) {
+      h.ok({ type: 'score', side, technique: 'men' });
+      h.ok({ type: 'score', side, technique: 'men' });
+    } else {
+      runOut(h);
+    }
+    h.ok({ type: 'completeBout', draw: false });
+  };
+
+  it('decides on bout wins first, even with fewer ippon', () => {
+    const h = team({}, 3);
+    playBout(h, 'white'); // white 2 ippon
+    // Red wins two bouts 1-0 at time: 2 wins, 2 ippon against white's 1 win, 2 ippon.
+    for (let i = 0; i < 2; i++) {
+      h.ok({ type: 'score', side: 'red', technique: 'kote' });
+      runOut(h);
+      h.ok({ type: 'completeBout', draw: false });
+    }
+    expect(teamScore(h.state)).toEqual({
+      red: { wins: 2, ippon: 2 },
+      white: { wins: 1, ippon: 2 },
+    });
+    expect(matchOutcome(h.state)).toMatchObject({ winner: 'red', reason: 'Wins 2–1' });
+    expect(canStartDaihyosen(h.state)).toBe(false);
+    h.ok({ type: 'completeMatch' });
+    expect(h.state.finalOutcome?.resultType).toBe('team');
+  });
+
+  it('counts a forfeit win as full ippon', () => {
+    const h = team({}, 3);
+    playBout(h, 'red');
+    h.ok({ type: 'declareWinner', side: 'white', resultType: 'forfeit', reason: 'Fusensho' });
+    h.ok({ type: 'completeBout', draw: false });
+    playBout(h, null);
+    expect(teamScore(h.state)).toEqual({
+      red: { wins: 1, ippon: 2 },
+      white: { wins: 1, ippon: 2 },
+    });
+    expect(canStartDaihyosen(h.state)).toBe(true);
+  });
+
+  it('goes to a sudden-death daihyosen when wins and ippon are level', () => {
+    const h = team({}, 3);
+    playBout(h, 'red');
+    playBout(h, null);
+    expect(h.err({ type: 'startDaihyosen' })).toBe('INVALID');
+    playBout(h, 'white');
+    expect(matchOutcome(h.state)).toBeNull();
+    expect(h.err({ type: 'completeMatch' })).toBe('NO_OUTCOME');
+
+    h.ok({ type: 'startDaihyosen' });
+    expect(h.state.bouts).toHaveLength(4);
+    expect(h.state.activeBout).toBe(3);
+    expect(h.bout.timer.mode).toBe('up'); // no time limit
+    expect(h.err({ type: 'startDaihyosen' })).toBe('INVALID');
+
+    // The first point wins, and it does not count toward the team's ippon.
+    h.ok({ type: 'startTimer' });
+    h.advance(90_000);
+    h.ok({ type: 'score', side: 'white', technique: 'kote' });
+    h.ok({ type: 'completeBout', draw: false });
+    expect(teamScore(h.state).white.ippon).toBe(2);
+    expect(matchOutcome(h.state)).toEqual({
+      winner: 'white',
+      resultType: 'team',
+      reason: 'Daihyosen',
+    });
+    h.ok({ type: 'completeMatch' });
+    expect(matchProgress(h.state)).toBe('completed');
+    expect(projectMatch(h.events)).toEqual(h.state);
+  });
+
+  it('undoes the daihyosen back to the level result', () => {
+    const h = team({}, 1);
+    playBout(h, null);
+    h.ok({ type: 'startDaihyosen' });
+    h.ok({ type: 'undo' });
+    expect(h.state.bouts).toHaveLength(1);
+    expect(canStartDaihyosen(h.state)).toBe(true);
   });
 });

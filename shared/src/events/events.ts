@@ -52,6 +52,8 @@ export const eventPayloadSchemas = {
   }),
   /** Team matches: the current bout ended; play moves on to the next bout. */
   bout_completed: z.object({ result: boutResultSchema }),
+  /** Team matches: both teams level on wins and ippon; one sudden-death bout follows. */
+  daihyosen_started: z.object({}),
   match_completed: z.object({ outcome: outcomeSchema }),
   event_undone: z.object({ targetSeq: z.number().int().positive() }),
   admin_edit: z.discriminatedUnion('kind', [
@@ -114,4 +116,5 @@ export const UNDOABLE_EVENT_TYPES: ReadonlySet<EventType> = new Set<EventType>([
   'encho_started',
   'winner_declared',
   'bout_completed',
+  'daihyosen_started',
 ]);

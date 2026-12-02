@@ -77,9 +77,67 @@ export function matchOutcome(state: MatchState): Outcome | null {
   if (state.override) return state.override;
   if (state.finalOutcome) return state.finalOutcome;
   // A team match's result comes from all its bouts, not the bout on the mat.
-  if (state.format === 'team') return null;
+  if (state.format === 'team') return teamOutcome(state);
   const bout = activeBout(state);
   return bout ? boutOutcome(bout, state.rules) : null;
+}
+
+export interface TeamTally {
+  wins: number;
+  ippon: number;
+}
+
+/**
+ * Bout wins and ippon per team over the regular bouts (not the daihyosen). A win by
+ * forfeit (fusensho, kiken) counts as a full win: `pointsToWin` ippon.
+ */
+export function teamScore(state: MatchState): Record<Side, TeamTally> {
+  const tally = { red: { wins: 0, ippon: 0 }, white: { wins: 0, ippon: 0 } };
+  for (const b of state.bouts) {
+    if (b.daihyosen) continue;
+    for (const side of ['red', 'white'] as const) tally[side].ippon += scoreOf(b, side);
+    const w = b.result?.winner;
+    if (!b.result || !w) continue;
+    tally[w].wins++;
+    if (b.result.resultType === 'forfeit') {
+      tally[w].ippon += Math.max(0, state.rules.pointsToWin - scoreOf(b, w));
+    }
+  }
+  return tally;
+}
+
+const regularBouts = (state: MatchState) => state.bouts.filter((b) => !b.daihyosen);
+
+/** Every regular bout finished, and the teams level on wins and ippon. */
+const isLevel = (state: MatchState): boolean => {
+  if (!regularBouts(state).every(isBoutFinished)) return false;
+  const s = teamScore(state);
+  return s.red.wins === s.white.wins && s.red.ippon === s.white.ippon;
+};
+
+/** Team result: more bout wins, then more ippon, then the daihyosen winner. */
+export function teamOutcome(state: MatchState): Outcome | null {
+  if (!regularBouts(state).every(isBoutFinished)) return null;
+  const { red, white } = teamScore(state);
+  const wins = `Wins ${red.wins}–${white.wins}`;
+  if (red.wins !== white.wins) {
+    return { winner: red.wins > white.wins ? 'red' : 'white', resultType: 'team', reason: wins };
+  }
+  if (red.ippon !== white.ippon) {
+    return {
+      winner: red.ippon > white.ippon ? 'red' : 'white',
+      resultType: 'team',
+      reason: `${wins}, ippon ${red.ippon}–${white.ippon}`,
+    };
+  }
+  const d = state.bouts.find((b) => b.daihyosen);
+  const w = d?.result?.winner;
+  return w ? { winner: w, resultType: 'team', reason: 'Daihyosen' } : null;
+}
+
+export function canStartDaihyosen(state: MatchState): boolean {
+  if (state.format !== 'team' || state.completed || state.override) return false;
+  return isLevel(state) && !state.bouts.some((b) => b.daihyosen);
 }
 
 export function canStartEncho(state: MatchState): boolean {

@@ -19,6 +19,7 @@ export type PointKind = Technique | 'hansoku';
  * - forfeit:  withdrawal, injury, no-show (kiken / fusenshou)
  * - bye:      bracket bye, no match played
  * - admin:    result set or corrected by an admin edit
+ * - team:     team match decided by bout wins, then ippon, then daihyosen
  */
 export const RESULT_TYPES = [
   'points',
@@ -28,6 +29,7 @@ export const RESULT_TYPES = [
   'forfeit',
   'bye',
   'admin',
+  'team',
 ] as const;
 export type ResultType = (typeof RESULT_TYPES)[number];
 
