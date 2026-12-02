@@ -64,6 +64,8 @@ describe('database', () => {
       'match_events',
       'matches',
       'players',
+      'team_members',
+      'teams',
       'tournaments',
     ]);
   });

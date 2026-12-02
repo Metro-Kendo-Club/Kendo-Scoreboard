@@ -67,6 +67,14 @@ export const PlayersIcon = (p: IconProps) => (
   </Svg>
 );
 
+export const TeamsIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z" />
+    <path d="M9 12h6" />
+    <path d="M12 9v6" />
+  </Svg>
+);
+
 export const DivisionsIcon = (p: IconProps) => (
   <Svg {...p}>
     <path d="m12 2 10 5-10 5L2 7z" />

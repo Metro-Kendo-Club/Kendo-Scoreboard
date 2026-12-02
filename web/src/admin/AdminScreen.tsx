@@ -11,6 +11,7 @@ import {
   MenuIcon,
   PlayersIcon,
   SetupIcon,
+  TeamsIcon,
 } from './icons.js';
 import { ArchiveTab } from './ArchiveTab.js';
 import { BracketsTab } from './BracketsTab.js';
@@ -20,6 +21,7 @@ import { HistoryTab } from './HistoryTab.js';
 import { MatchesTab } from './MatchesTab.js';
 import { PlayersTab } from './PlayersTab.js';
 import { CreateTournamentForm, SetupTab } from './SetupTab.js';
+import { TeamsTab } from './TeamsTab.js';
 import { Button, Card, ErrorText, Field, inputClass, PageHeader, useAction } from './ui.js';
 import { useAdminData } from './useAdminData.js';
 
@@ -29,6 +31,7 @@ const TABS = [
   ['matches', 'Matches'],
   ['history', 'History'],
   ['players', 'Players'],
+  ['teams', 'Teams'],
   ['divisions', 'Divisions'],
   ['setup', 'Setup'],
   ['archive', 'Archive'],
@@ -86,6 +89,7 @@ const NAV: { group: string; items: { id: Tab; icon: ReactNode }[] }[] = [
     group: 'Prepare',
     items: [
       { id: 'players', icon: <PlayersIcon /> },
+      { id: 'teams', icon: <TeamsIcon /> },
       { id: 'divisions', icon: <DivisionsIcon /> },
     ],
   },
@@ -123,9 +127,14 @@ const PAGES: Record<Tab, { title: string; description: string }> = {
     title: 'Players',
     description: 'Register players by hand, or import a list from a CSV file or spreadsheet.',
   },
+  teams: {
+    title: 'Teams',
+    description: 'Teams and their rosters (senpo to taisho) for each team division.',
+  },
   divisions: {
     title: 'Divisions',
-    description: 'Rules for each category: match time, points to win, hansoku and encho.',
+    description:
+      'Rules for each category: individual or team, match time, points to win, hansoku and encho.',
   },
   setup: {
     title: 'Tournament setup',
@@ -266,6 +275,8 @@ function Admin() {
                 <HistoryTab divisions={data.divisions} version={version} tournamentName={t.name} />
               ) : tab === 'players' ? (
                 <PlayersTab players={data.players} version={version} />
+              ) : tab === 'teams' ? (
+                <TeamsTab divisions={data.divisions} teams={data.teams} />
               ) : tab === 'divisions' ? (
                 <DivisionsTab divisions={data.divisions} />
               ) : (

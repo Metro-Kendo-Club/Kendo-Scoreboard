@@ -34,9 +34,22 @@ export type ResultType = (typeof RESULT_TYPES)[number];
 export const DECLARABLE_RESULT_TYPES = ['decision', 'forfeit'] as const;
 export type DeclarableResultType = (typeof DECLARABLE_RESULT_TYPES)[number];
 
-/** Only individual matches in the MVP; team formats add bouts later. */
-export const MATCH_FORMATS = ['individual'] as const;
+/** A division and its matches are either individual (player vs player) or team (team vs team). */
+export const MATCH_FORMATS = ['individual', 'team'] as const;
 export type MatchFormat = (typeof MATCH_FORMATS)[number];
+
+/** Team positions in fighting order, for a 5-person team. */
+export const TEAM_POSITIONS = ['senpo', 'jiho', 'chuken', 'fukusho', 'taisho'] as const;
+export type TeamPosition = (typeof TEAM_POSITIONS)[number];
+
+export const TEAM_SIZES = [3, 5] as const;
+export type TeamSize = (typeof TEAM_SIZES)[number];
+
+/** Positions in fighting order: a 3-person team has senpo, chuken and taisho. */
+export const teamPositions = (size: TeamSize): readonly TeamPosition[] =>
+  size === 3 ? ['senpo', 'chuken', 'taisho'] : TEAM_POSITIONS;
+
+export const positionLabel = (p: TeamPosition) => p.charAt(0).toUpperCase() + p.slice(1);
 
 export const MATCH_STATUSES = ['scheduled', 'on_deck', 'in_progress', 'completed'] as const;
 export type MatchStatus = (typeof MATCH_STATUSES)[number];

@@ -50,6 +50,10 @@ export const divisions = sqliteTable(
       .notNull()
       .references(() => tournaments.id, { onDelete: 'cascade' }),
     name: text('name').notNull(),
+    /** Individual (player vs player) or team (team vs team) matches. */
+    format: text('format', { enum: MATCH_FORMATS }).notNull().default('individual'),
+    /** Team divisions: 5 or 3 people per team. */
+    teamSize: integer('team_size').notNull().default(5),
     /** RulesConfig as JSON, validated with rulesConfigSchema on read. */
     rulesJson: text('rules_json').notNull(),
     status: text('status', { enum: ['setup', 'bracket_generated', 'in_progress', 'completed'] })
@@ -78,7 +82,7 @@ export const players = sqliteTable(
   (t) => [index('players_tournament_key_idx').on(t.tournamentId, t.normalizedKey)],
 );
 
-/** A competitor in a division. Team entries will be added alongside player entries later. */
+/** A player competing in an individual division. Team divisions use `teams` instead. */
 export const divisionEntries = sqliteTable(
   'division_entries',
   {
@@ -95,6 +99,39 @@ export const divisionEntries = sqliteTable(
   (t) => [
     index('division_entries_division_idx').on(t.divisionId),
     uniqueIndex('division_entries_division_player_uq').on(t.divisionId, t.playerId),
+  ],
+);
+
+/** A team in a team division. */
+export const teams = sqliteTable(
+  'teams',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    divisionId: integer('division_id')
+      .notNull()
+      .references(() => divisions.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('teams_division_name_uq').on(t.divisionId, t.name)],
+);
+
+/** A team's roster. `position` is the default fighting order (index into teamPositions(teamSize)). */
+export const teamMembers = sqliteTable(
+  'team_members',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    teamId: integer('team_id')
+      .notNull()
+      .references(() => teams.id, { onDelete: 'cascade' }),
+    playerId: integer('player_id')
+      .notNull()
+      .references(() => players.id, { onDelete: 'restrict' }),
+    position: integer('position').notNull(),
+  },
+  (t) => [
+    uniqueIndex('team_members_team_position_uq').on(t.teamId, t.position),
+    index('team_members_player_idx').on(t.playerId),
   ],
 );
 
@@ -126,6 +163,9 @@ export const matches = sqliteTable(
     format: text('format', { enum: MATCH_FORMATS }).notNull().default('individual'),
     redEntryId: integer('red_entry_id').references(() => divisionEntries.id),
     whiteEntryId: integer('white_entry_id').references(() => divisionEntries.id),
+    /** Team matches only, in place of the entry ids. */
+    redTeamId: integer('red_team_id').references(() => teams.id),
+    whiteTeamId: integer('white_team_id').references(() => teams.id),
     /** Where the winner goes. */
     nextMatchId: integer('next_match_id').references((): AnySQLiteColumn => matches.id),
     nextSide: text('next_side', { enum: SIDES }),

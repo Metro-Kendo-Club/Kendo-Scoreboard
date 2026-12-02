@@ -1,7 +1,15 @@
 import { z } from 'zod';
 import { SEEDING_MODES, type SeedingMode } from '../bracket/bracket.js';
 import { rulesConfigSchema, type RulesConfig } from '../domain/rules.js';
-import type { ResultType, Side } from '../domain/types.js';
+import {
+  MATCH_FORMATS,
+  TEAM_SIZES,
+  type MatchFormat,
+  type ResultType,
+  type Side,
+  type TeamSize,
+} from '../domain/types.js';
+import type { RosterTeam } from '../import/team-roster.js';
 import type { MatchProgress } from '../reducer/selectors.js';
 import type { CourtInfo, MatchSummary } from '../realtime/protocol.js';
 
@@ -43,8 +51,54 @@ export const createPlayerSchema = playerInputSchema.extend({
 });
 export type CreatePlayer = z.input<typeof createPlayerSchema>;
 
-export const divisionInputSchema = z.object({ name, rules: rulesConfigSchema });
+export const divisionInputSchema = z.object({
+  name,
+  format: z.enum(MATCH_FORMATS).default('individual'),
+  /** Team divisions only: 5 (senpo to taisho) or 3 (senpo, chuken, taisho). */
+  teamSize: z
+    .union(TEAM_SIZES.map((n) => z.literal(n)) as [z.ZodLiteral<3>, z.ZodLiteral<5>])
+    .default(5),
+  rules: rulesConfigSchema,
+});
 export type DivisionInput = z.input<typeof divisionInputSchema>;
+
+/** Paste of a team roster (Team, Senpo…Taisho) into a team division. */
+export const teamRosterSchema = z.object({
+  divisionId: id,
+  text: z.string().max(200_000, 'The text is too large'),
+  /** Name for teams given only as a number: "Team" makes "1" into "Team 1". */
+  numberPrefix: z.string().trim().max(50).default('Team'),
+});
+export type TeamRosterInput = z.input<typeof teamRosterSchema>;
+
+export interface TeamRosterPreviewDto {
+  teams: (RosterTeam & { status: 'new' | 'update' })[];
+  errors: { line: number; message: string }[];
+}
+
+export interface TeamRosterResultDto {
+  teamsCreated: number;
+  teamsUpdated: number;
+  playersCreated: number;
+}
+
+export interface TeamMemberDto {
+  /** Index into teamPositions(division's teamSize). */
+  position: number;
+  playerId: number;
+  name: string;
+  rank: string | null;
+}
+
+export interface TeamDto {
+  id: number;
+  name: string;
+  divisionId: number;
+  /** Roster in position order; empty positions are left out. */
+  members: TeamMemberDto[];
+  /** Matches the team is in; teams in matches cannot be deleted. */
+  matchCount: number;
+}
 
 export const createMatchSchema = z
   .object({
@@ -178,6 +232,8 @@ export interface PlayerDto {
 export interface DivisionDto {
   id: number;
   name: string;
+  format: MatchFormat;
+  teamSize: TeamSize;
   rules: RulesConfig;
   matchCount: number;
   entryCount: number;

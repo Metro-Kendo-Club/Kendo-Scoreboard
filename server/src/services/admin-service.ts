@@ -27,6 +27,8 @@ import {
   divisions,
   matches,
   players,
+  teamMembers,
+  teams,
   tournaments,
 } from '../db/schema.js';
 import { conflict, HttpError, notFound, parse } from '../http/errors.js';
@@ -364,6 +366,15 @@ export class AdminService {
     if ((this.matchCountsByPlayer(p.tournamentId).get(id) ?? 0) > 0) {
       throw conflict('PLAYER_IN_MATCHES', `${p.name} is in a match. Delete the match first.`);
     }
+    const team = this.db
+      .select({ name: teams.name })
+      .from(teamMembers)
+      .innerJoin(teams, eq(teams.id, teamMembers.teamId))
+      .where(eq(teamMembers.playerId, id))
+      .get();
+    if (team) {
+      throw conflict('PLAYER_IN_TEAM', `${p.name} is on ${team.name}. Change that team first.`);
+    }
     this.db.transaction((tx) => {
       tx.delete(divisionEntries).where(eq(divisionEntries.playerId, id)).run();
       tx.delete(players).where(eq(players.id, id)).run();
@@ -410,12 +421,22 @@ export class AdminService {
         .all()
         .map((b) => b.divisionId),
     );
+    const teamCounts = new Map(
+      this.db
+        .select({ divisionId: teams.divisionId, n: count() })
+        .from(teams)
+        .groupBy(teams.divisionId)
+        .all()
+        .map((r) => [r.divisionId, r.n]),
+    );
     return rows.map((d) => ({
       id: d.id,
       name: d.name,
+      format: d.format,
+      teamSize: d.teamSize === 3 ? 3 : 5,
       rules: rulesConfigSchema.parse(JSON.parse(d.rulesJson)),
       matchCount: counts.get(d.id) ?? 0,
-      entryCount: entryCounts.get(d.id) ?? 0,
+      entryCount: (entryCounts.get(d.id) ?? 0) + (teamCounts.get(d.id) ?? 0),
       hasBracket: withBracket.has(d.id),
     }));
   }
@@ -425,13 +446,21 @@ export class AdminService {
     const t = this.requireTournament();
     const d = this.db
       .insert(divisions)
-      .values({ tournamentId: t.id, name: input.name, rulesJson: JSON.stringify(input.rules) })
+      .values({
+        tournamentId: t.id,
+        name: input.name,
+        format: input.format,
+        teamSize: input.teamSize,
+        rulesJson: JSON.stringify(input.rules),
+      })
       .returning()
       .get();
     this.opts.onChanged([]);
     return {
       id: d.id,
       name: d.name,
+      format: d.format,
+      teamSize: input.teamSize,
       rules: input.rules,
       matchCount: 0,
       entryCount: 0,
@@ -442,10 +471,24 @@ export class AdminService {
   /** Rule changes apply to matches loaded afterwards; loaded matches keep their snapshot. */
   updateDivision(id: number, raw: unknown): DivisionDto {
     const input = parse(divisionInputSchema, raw);
-    this.requireDivision(id);
+    const existing = this.requireDivision(id);
+    if (input.format !== existing.format || input.teamSize !== existing.teamSize) {
+      const dto = this.listDivisions().find((d) => d.id === id);
+      if (dto && (dto.matchCount > 0 || dto.entryCount > 0)) {
+        throw conflict(
+          'DIVISION_IN_USE',
+          'Remove the entrants, teams and matches before changing the format or team size.',
+        );
+      }
+    }
     this.db
       .update(divisions)
-      .set({ name: input.name, rulesJson: JSON.stringify(input.rules) })
+      .set({
+        name: input.name,
+        format: input.format,
+        teamSize: input.teamSize,
+        rulesJson: JSON.stringify(input.rules),
+      })
       .where(eq(divisions.id, id))
       .run();
     this.opts.onChanged();

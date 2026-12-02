@@ -14,6 +14,7 @@ import { findBrowser, PdfRenderer } from './pdf/pdf-renderer.js';
 import { BracketService } from './services/bracket-service.js';
 import { HistoryService } from './services/history-service.js';
 import { ImportService } from './services/import-service.js';
+import { TeamService } from './services/team-service.js';
 import { currentTournamentId } from './services/court-queries.js';
 import { MatchService } from './services/match-service.js';
 import { ReportService } from './services/report-service.js';
@@ -102,10 +103,15 @@ export async function createApp(opts: AppOptions): Promise<App> {
   }));
   const brackets = new BracketService(db, { onChanged: notifyChange });
   const imports = new ImportService(db, () => notifyChange([]));
+  const teams = new TeamService(db, () => notifyChange([]));
   const history = new HistoryService(db);
   const pdf = new PdfRenderer(opts.browserPath === undefined ? findBrowser() : opts.browserPath);
   const reports = new ReportService(db, brackets, history, pdf);
-  registerAdminRoutes(fastify, { admin, brackets, imports, matches, history, reports }, adminPin);
+  registerAdminRoutes(
+    fastify,
+    { admin, brackets, imports, teams, matches, history, reports },
+    adminPin,
+  );
 
   const hasWeb = opts.webDistDir !== undefined && existsSync(join(opts.webDistDir, 'index.html'));
   if (hasWeb && opts.webDistDir) {

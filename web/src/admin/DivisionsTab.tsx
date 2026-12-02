@@ -1,4 +1,13 @@
-import { DEFAULT_RULES, formatClock, type DivisionDto, type RulesConfig } from '@kendo/shared';
+import {
+  DEFAULT_RULES,
+  formatClock,
+  type DivisionDto,
+  teamPositions,
+  positionLabel,
+  type MatchFormat,
+  type RulesConfig,
+  type TeamSize,
+} from '@kendo/shared';
 import { useState } from 'react';
 import { api } from './api.js';
 import { ReportButtons } from './ReportButtons.js';
@@ -16,6 +25,8 @@ import {
 
 interface Draft {
   name: string;
+  format: MatchFormat;
+  teamSize: TeamSize;
   matchMinutes: string;
   pointsToWin: string;
   hansokuPerPoint: string;
@@ -24,8 +35,10 @@ interface Draft {
   enchoMinutes: string;
 }
 
-const toDraft = (name: string, r: RulesConfig): Draft => ({
+const toDraft = (name: string, format: MatchFormat, teamSize: TeamSize, r: RulesConfig): Draft => ({
   name,
+  format,
+  teamSize,
   matchMinutes: String(msToMinutes(r.matchTimeMs)),
   pointsToWin: String(r.pointsToWin),
   hansokuPerPoint: String(r.hansokuPerPoint),
@@ -36,6 +49,8 @@ const toDraft = (name: string, r: RulesConfig): Draft => ({
 /** Form values to the API shape; the server validates the numbers. */
 const toInput = (d: Draft) => ({
   name: d.name,
+  format: d.format,
+  teamSize: d.teamSize,
   rules: {
     matchTimeMs: minutesToMs(Number(d.matchMinutes)),
     pointsToWin: Number(d.pointsToWin),
@@ -50,7 +65,11 @@ export function DivisionsTab({ divisions }: { divisions: DivisionDto[] }) {
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(18rem,26rem)_1fr]">
       <Card title="Add division">
-        <DivisionForm submitLabel="Add division" initial={toDraft('', DEFAULT_RULES)} resetOnSave />
+        <DivisionForm
+          submitLabel="Add division"
+          initial={toDraft('', 'individual', 5, DEFAULT_RULES)}
+          resetOnSave
+        />
       </Card>
       <Card title={`Divisions (${divisions.length})`}>
         {divisions.length === 0 ? (
@@ -62,7 +81,7 @@ export function DivisionsTab({ divisions }: { divisions: DivisionDto[] }) {
                 <li key={d.id} className="py-3">
                   <DivisionForm
                     submitLabel="Save"
-                    initial={toDraft(d.name, d.rules)}
+                    initial={toDraft(d.name, d.format, d.teamSize, d.rules)}
                     divisionId={d.id}
                     onDone={() => setEditing(null)}
                   />
@@ -86,6 +105,9 @@ function DivisionRow({ division: d, onEdit }: { division: DivisionDto; onEdit: (
       <div className="min-w-0 flex-1">
         <p className="font-semibold">{d.name}</p>
         <p className="text-sm text-neutral-400">
+          {d.format === 'team'
+            ? `Teams of ${d.teamSize} · ${d.entryCount} team${d.entryCount === 1 ? '' : 's'} · `
+            : ''}
           {formatClock(r.matchTimeMs)} · first to {r.pointsToWin} · hansoku point every{' '}
           {r.hansokuPerPoint} ·{' '}
           {r.enchoEnabled
@@ -154,6 +176,36 @@ function DivisionForm({
           onChange={(e) => set({ name: e.target.value })}
         />
       </Field>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Format">
+          <select
+            className={inputClass}
+            value={d.format}
+            onChange={(e) => set({ format: e.target.value as MatchFormat })}
+          >
+            <option value="individual">Individual</option>
+            <option value="team">Team</option>
+          </select>
+        </Field>
+        {d.format === 'team' && (
+          <Field label="Team size">
+            <select
+              className={inputClass}
+              value={d.teamSize}
+              onChange={(e) => set({ teamSize: Number(e.target.value) as TeamSize })}
+            >
+              <option value={5}>5 people</option>
+              <option value={3}>3 people</option>
+            </select>
+          </Field>
+        )}
+      </div>
+      {d.format === 'team' && (
+        <p className="-mt-1 text-sm text-neutral-400">
+          Positions: {teamPositions(d.teamSize).map(positionLabel).join(', ')}. Enter the teams on
+          the Teams page.
+        </p>
+      )}
       <div className="grid grid-cols-3 gap-3">
         <Field label="Match minutes">
           <input

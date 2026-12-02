@@ -14,6 +14,7 @@ import type { HistoryService } from '../services/history-service.js';
 import type { ImportService } from '../services/import-service.js';
 import type { MatchService } from '../services/match-service.js';
 import type { ReportService } from '../services/report-service.js';
+import type { TeamService } from '../services/team-service.js';
 import { HttpError, parse } from './errors.js';
 
 export const PIN_HEADER = 'x-admin-pin';
@@ -37,6 +38,7 @@ export interface AdminServices {
   admin: AdminService;
   brackets: BracketService;
   imports: ImportService;
+  teams: TeamService;
   matches: MatchService;
   history: HistoryService;
   reports: ReportService;
@@ -54,7 +56,7 @@ function unwrap(res: Ack) {
 
 export function registerAdminRoutes(
   app: FastifyInstance,
-  { admin, brackets, imports, matches, history, reports }: AdminServices,
+  { admin, brackets, imports, teams, matches, history, reports }: AdminServices,
   adminPin: string | null,
 ): void {
   app.addHook('preHandler', async (req) => {
@@ -119,6 +121,14 @@ export function registerAdminRoutes(
   app.put('/api/matches/:id/result', async (req) => {
     const input = parse(setResultSchema, req.body);
     return unwrap(matches.adminSetResult(idOf(req), input.winner, input.reason));
+  });
+
+  app.get('/api/teams', async (req) => ok(teams.listTeams(tournamentOf(req))));
+  app.post('/api/teams/roster/preview', async (req) => ok(teams.previewRoster(req.body)));
+  app.post('/api/teams/roster/commit', async (req) => ok(teams.commitRoster(req.body)));
+  app.delete('/api/teams/:id', async (req) => {
+    teams.deleteTeam(idOf(req));
+    return ok(null);
   });
 
   app.post('/api/players/import/preview', async (req) => ok(imports.preview(req.body)));

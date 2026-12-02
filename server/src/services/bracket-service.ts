@@ -52,7 +52,7 @@ export class BracketService {
 
   addEntries(divisionId: number, raw: unknown): EntryDto[] {
     const input = parse(addEntriesSchema, raw);
-    const division = this.requireDivision(divisionId);
+    const division = this.requireIndividualDivision(divisionId);
     const found = this.db
       .select({ id: players.id })
       .from(players)
@@ -179,7 +179,7 @@ export class BracketService {
    */
   generate(divisionId: number, raw: unknown): BracketDto {
     const input = parse(generateBracketSchema, raw);
-    const division = this.requireDivision(divisionId);
+    const division = this.requireIndividualDivision(divisionId);
     const entries = this.db
       .select({ entryId: divisionEntries.id, seed: divisionEntries.seed })
       .from(divisionEntries)
@@ -276,6 +276,19 @@ export class BracketService {
   }
 
   // ---- helpers ------------------------------------------------------------------
+
+  /** Player entries and brackets are for individual divisions; teams are entered by roster. */
+  private requireIndividualDivision(id: number) {
+    const d = this.requireDivision(id);
+    if (d.format !== 'individual') {
+      throw new HttpError(
+        400,
+        'VALIDATION',
+        `${d.name} is a team division. Paste its team roster instead.`,
+      );
+    }
+    return d;
+  }
 
   private requireDivision(id: number) {
     const d = this.db.select().from(divisions).where(eq(divisions.id, id)).get();

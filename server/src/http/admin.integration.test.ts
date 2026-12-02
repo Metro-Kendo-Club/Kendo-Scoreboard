@@ -8,6 +8,9 @@ import type {
   DivisionDto,
   PlayerDto,
   ServerToClientEvents,
+  TeamDto,
+  TeamRosterPreviewDto,
+  TeamRosterResultDto,
   TournamentDto,
 } from '@kendo/shared';
 import { io as connect, type Socket } from 'socket.io-client';
@@ -375,5 +378,153 @@ describe('admin PIN', () => {
       error: { code: 'BAD_PIN' },
     });
     expect(await s.emitWithAck('admin:join', { pin: '4321' })).toMatchObject({ ok: true });
+  });
+});
+
+describe('team divisions', () => {
+  const roster = [
+    'Team\tSenpo\tJiho\tChuken\tFukusho\tTaisho',
+    '1\tChi Señires (1st Kyu)\tPatricia Talavera (1st Dan)\tKurt Alvarez (2nd Dan)\tElvin R Villarama (3rd Dan)\tAndre Brillantes (5th Dan)',
+    '8\tPatrick Soriano (5th Kyu)\tVincent Adao (1st Kyu)\t\tTimo (4th Dan)\tIan Earl Navarro (4th Dan)',
+  ].join('\n');
+
+  async function teamDivision() {
+    await ok('POST', '/api/tournament', { name: 'Inter-club shiai' });
+    return ok<DivisionDto>('POST', '/api/divisions', {
+      name: 'Open Mixed Team',
+      format: 'team',
+      rules: { matchTimeMs: 180_000, enchoEnabled: false },
+    });
+  }
+
+  it('creates teams and players from a pasted roster, then updates them on a second paste', async () => {
+    await start();
+    const div = await teamDivision();
+    expect(div.format).toBe('team');
+    // An existing player of the same name is reused rather than duplicated.
+    const kurt = await ok<PlayerDto>('POST', '/api/players', {
+      name: 'Kurt Alvarez',
+      dojo: 'Metro Ken',
+    });
+
+    const preview = await ok<TeamRosterPreviewDto>('POST', '/api/teams/roster/preview', {
+      divisionId: div.id,
+      text: roster,
+      numberPrefix: 'Mixed Team',
+    });
+    expect(preview.teams.map((t) => [t.name, t.status])).toEqual([
+      ['Mixed Team 1', 'new'],
+      ['Mixed Team 8', 'new'],
+    ]);
+    expect(await ok<TeamDto[]>('GET', '/api/teams')).toEqual([]); // preview changes nothing
+
+    const result = await ok<TeamRosterResultDto>('POST', '/api/teams/roster/commit', {
+      divisionId: div.id,
+      text: roster,
+      numberPrefix: 'Mixed Team',
+    });
+    expect(result).toEqual({ teamsCreated: 2, teamsUpdated: 0, playersCreated: 8 });
+
+    const teams = await ok<TeamDto[]>('GET', '/api/teams');
+    expect(teams.map((t) => t.name)).toEqual(['Mixed Team 1', 'Mixed Team 8']);
+    expect(teams[0]!.members.map((m) => [m.position, m.name, m.rank])).toEqual([
+      [0, 'Chi Señires', '1st Kyu'],
+      [1, 'Patricia Talavera', '1st Dan'],
+      [2, 'Kurt Alvarez', '2nd Dan'],
+      [3, 'Elvin R Villarama', '3rd Dan'],
+      [4, 'Andre Brillantes', '5th Dan'],
+    ]);
+    expect(teams[0]!.members[2]!.playerId).toBe(kurt.id);
+    // Team 8 has no chuken: four members, taisho still at position 4.
+    expect(teams[1]!.members.map((m) => m.position)).toEqual([0, 1, 3, 4]);
+    expect((await ok<DivisionDto[]>('GET', '/api/divisions'))[0]!.entryCount).toBe(2);
+
+    // Second paste: Team 8's fukusho changes; the roster is replaced, not appended.
+    const changed = roster.replace('Timo (4th Dan)', 'Lorenz Duka (4th Dan)');
+    const again = await ok<TeamRosterResultDto>('POST', '/api/teams/roster/commit', {
+      divisionId: div.id,
+      text: changed,
+      numberPrefix: 'Mixed Team',
+    });
+    expect(again).toEqual({ teamsCreated: 0, teamsUpdated: 2, playersCreated: 1 });
+    const team8 = (await ok<TeamDto[]>('GET', '/api/teams'))[1]!;
+    expect(team8.members.map((m) => m.name)).toEqual([
+      'Patrick Soriano',
+      'Vincent Adao',
+      'Lorenz Duka',
+      'Ian Earl Navarro',
+    ]);
+  });
+
+  it('protects team members and keeps individual-only features out of team divisions', async () => {
+    await start();
+    const div = await teamDivision();
+    await ok('POST', '/api/teams/roster/commit', { divisionId: div.id, text: roster });
+    const players = await ok<PlayerDto[]>('GET', '/api/players');
+    const chi = players.find((p) => p.name === 'Chi Señires')!;
+
+    const del = await api('DELETE', `/api/players/${chi.id}`);
+    expect(del.body).toMatchObject({ ok: false, error: { code: 'PLAYER_IN_TEAM' } });
+
+    const entries = await api('POST', `/api/divisions/${div.id}/entries`, { playerIds: [chi.id] });
+    expect(entries.status).toBe(400);
+    const bracket = await api('POST', `/api/divisions/${div.id}/bracket`, { mode: 'random' });
+    expect(bracket.status).toBe(400);
+
+    const switchFormat = await api('PUT', `/api/divisions/${div.id}`, {
+      name: div.name,
+      format: 'individual',
+      rules: div.rules,
+    });
+    expect(switchFormat.body).toMatchObject({ ok: false, error: { code: 'DIVISION_IN_USE' } });
+
+    // Pasting into an individual division is refused.
+    const indiv = await ok<DivisionDto>('POST', '/api/divisions', { name: 'Kids', rules: {} });
+    expect(indiv.format).toBe('individual');
+    const wrong = await api('POST', '/api/teams/roster/commit', {
+      divisionId: indiv.id,
+      text: roster,
+    });
+    expect(wrong.status).toBe(400);
+
+    const team = (await ok<TeamDto[]>('GET', '/api/teams'))[0]!;
+    await ok('DELETE', `/api/teams/${team.id}`);
+    expect(await ok<TeamDto[]>('GET', '/api/teams')).toHaveLength(1);
+  });
+
+  it('runs 3-person team divisions with senpo, chuken and taisho', async () => {
+    await start();
+    await ok('POST', '/api/tournament', { name: 'Inter-club shiai' });
+    const div = await ok<DivisionDto>('POST', '/api/divisions', {
+      name: 'Kids Team',
+      format: 'team',
+      teamSize: 3,
+      rules: {},
+    });
+    expect(div.teamSize).toBe(3);
+    await ok('POST', '/api/teams/roster/commit', {
+      divisionId: div.id,
+      text: 'Team,Senpo,Chuken,Taisho\nRed Dragons,Ana (1st Kyu),,Carl (4th Dan)',
+    });
+    const [team] = await ok<TeamDto[]>('GET', '/api/teams');
+    expect(team!.members.map((m) => [m.position, m.name])).toEqual([
+      [0, 'Ana'],
+      [2, 'Carl'],
+    ]);
+    // A team size can't change under existing rosters.
+    const resize = await api('PUT', `/api/divisions/${div.id}`, {
+      name: div.name,
+      format: 'team',
+      teamSize: 5,
+      rules: div.rules,
+    });
+    expect(resize.body).toMatchObject({ ok: false, error: { code: 'DIVISION_IN_USE' } });
+    const bad = await api('POST', '/api/divisions', {
+      name: 'X',
+      format: 'team',
+      teamSize: 4,
+      rules: {},
+    });
+    expect(bad.status).toBe(400);
   });
 });

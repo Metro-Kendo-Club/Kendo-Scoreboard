@@ -5,6 +5,7 @@ import type {
   DivisionDto,
   PlayerDto,
   ServerToClientEvents,
+  TeamDto,
   TournamentDto,
 } from '@kendo/shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -15,11 +16,19 @@ export interface AdminData {
   tournament: TournamentDto | null;
   players: PlayerDto[];
   divisions: DivisionDto[];
+  teams: TeamDto[];
   matches: AdminMatchDto[];
   board: CourtBoardDto[];
 }
 
-const EMPTY: AdminData = { tournament: null, players: [], divisions: [], matches: [], board: [] };
+const EMPTY: AdminData = {
+  tournament: null,
+  players: [],
+  divisions: [],
+  teams: [],
+  matches: [],
+  board: [],
+};
 
 /**
  * Server data for the admin screens. Everything is refetched whenever the server says
@@ -49,13 +58,14 @@ export function useAdminData(enabled: boolean) {
         if (!tournament) {
           setData({ ...EMPTY });
         } else {
-          const [players, divisions, matches, board] = await Promise.all([
+          const [players, divisions, teams, matches, board] = await Promise.all([
             api<PlayerDto[]>('GET', '/api/players'),
             api<DivisionDto[]>('GET', '/api/divisions'),
+            api<TeamDto[]>('GET', '/api/teams'),
             api<AdminMatchDto[]>('GET', '/api/matches'),
             api<CourtBoardDto[]>('GET', '/api/courts/board'),
           ]);
-          setData({ tournament, players, divisions, matches, board });
+          setData({ tournament, players, divisions, teams, matches, board });
         }
         setLoadError(null);
         setLoaded(true);

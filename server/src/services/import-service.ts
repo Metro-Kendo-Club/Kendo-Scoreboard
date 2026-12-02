@@ -47,6 +47,14 @@ export class ImportService {
         divisionIds.set(name.toLowerCase(), d.id);
         result.divisionsCreated++;
       }
+      const teamDivisions = new Set(
+        tx
+          .select({ id: divisions.id })
+          .from(divisions)
+          .where(and(eq(divisions.tournamentId, tournamentId), eq(divisions.format, 'team')))
+          .all()
+          .map((d) => d.id),
+      );
       // Rows repeated within the file still enrol their first occurrence's player.
       const playerByKey = new Map<string, number>();
 
@@ -80,6 +88,7 @@ export class ImportService {
           row.divisionId ??
           (row.division ? divisionIds.get(row.division.toLowerCase()) : undefined);
         if (divisionId === undefined || divisionId === null) continue;
+        if (teamDivisions.has(divisionId)) continue; // teams come from the roster paste
         const already = tx
           .select({ id: divisionEntries.id })
           .from(divisionEntries)
