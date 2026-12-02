@@ -13,6 +13,7 @@ describe('rules config', () => {
       hansokuPerPoint: 2,
       enchoEnabled: true,
       enchoTimeMs: null,
+      teamDrawAllowed: false,
     });
   });
 

@@ -782,6 +782,37 @@ describe('team matches', () => {
     expect(projectMatch(h.events)).toEqual(h.state);
   });
 
+  it('lets a level pool match end in hikiwake, or still go to a daihyosen', () => {
+    const level = () => {
+      const h = team({ teamDrawAllowed: true }, 3);
+      playBout(h, 'red');
+      playBout(h, null);
+      playBout(h, 'white');
+      return h;
+    };
+    const h = level();
+    expect(matchOutcome(h.state)).toEqual({
+      winner: null,
+      resultType: 'hikiwake',
+      reason: 'Wins 1–1, ippon 2–2',
+    });
+    expect(canStartDaihyosen(h.state)).toBe(true);
+    h.ok({ type: 'completeMatch' });
+    expect(h.state.finalOutcome?.winner).toBeNull();
+    expect(projectMatch(h.events)).toEqual(h.state);
+
+    // The officials may call a daihyosen instead; then it must have a winner.
+    const d = level();
+    d.ok({ type: 'startDaihyosen' });
+    expect(matchOutcome(d.state)).toBeNull();
+    expect(d.err({ type: 'completeMatch' })).toBe('NO_OUTCOME');
+
+    // Outside a pool a level team match never ends drawn.
+    const k = team({}, 1);
+    playBout(k, null);
+    expect(k.err({ type: 'completeMatch' })).toBe('NO_OUTCOME');
+  });
+
   it('undoes the daihyosen back to the level result', () => {
     const h = team({}, 1);
     playBout(h, null);

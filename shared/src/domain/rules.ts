@@ -22,6 +22,11 @@ export const rulesConfigSchema = z.object({
     .max(60 * MINUTE)
     .nullable()
     .default(null),
+  /**
+   * Team matches level on wins and ippon may end in hikiwake instead of a daihyosen.
+   * Set for pool (round-robin) matches, never stored on a division.
+   */
+  teamDrawAllowed: z.boolean().default(false),
 });
 
 export type RulesConfig = z.infer<typeof rulesConfigSchema>;

@@ -277,7 +277,12 @@ function Admin() {
               ) : tab === 'players' ? (
                 <PlayersTab players={data.players} version={version} />
               ) : tab === 'teams' ? (
-                <TeamsTab divisions={data.divisions} teams={data.teams} />
+                <TeamsTab
+                  divisions={data.divisions}
+                  teams={data.teams}
+                  matches={data.matches}
+                  courts={t.courts}
+                />
               ) : tab === 'divisions' ? (
                 <DivisionsTab divisions={data.divisions} />
               ) : (

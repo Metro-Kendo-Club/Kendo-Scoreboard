@@ -51,7 +51,7 @@ export interface MatchState {
   activeBout: number;
   completed: boolean;
   /** Outcome confirmed by `match_completed`. */
-  finalOutcome: Outcome | null;
+  finalOutcome: BoutResult | null;
   /** Outcome set by an admin edit; takes precedence over everything else. */
   override: Outcome | null;
   /** Highest seq in the log, including undone events and undo markers. */

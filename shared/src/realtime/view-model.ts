@@ -3,7 +3,6 @@ import {
   teamPositions,
   type BoutResult,
   type LineupMember,
-  type Outcome,
   type Phase,
   type PointKind,
   type Side,
@@ -58,7 +57,7 @@ export interface MatchView {
   matchTimeMs: number;
   red: SideView;
   white: SideView;
-  outcome: Outcome | null;
+  outcome: BoutResult | null;
   outcomeText: string | null;
   completed: boolean;
   canScore: boolean;
@@ -105,10 +104,14 @@ export function sideName(side: Side): string {
   return side === 'red' ? 'Red' : 'White';
 }
 
+/** "Tanaka wins — Points", or "Hikiwake (Wins 2–2, ippon 4–4)" for a drawn team match. */
 export function describeOutcome(
-  outcome: Outcome,
+  outcome: BoutResult,
   competitor: Pick<CompetitorInfo, 'name'> | null,
 ): string {
+  if (outcome.winner === null) {
+    return outcome.reason ? `Hikiwake (${outcome.reason})` : 'Hikiwake';
+  }
   const who = competitor?.name ?? sideName(outcome.winner);
   const how = RESULT_LABELS[outcome.resultType];
   return outcome.reason ? `${who} wins — ${how} (${outcome.reason})` : `${who} wins — ${how}`;
@@ -153,7 +156,9 @@ export function matchView(snapshot: CourtSnapshot, serverNow: number): MatchView
     red,
     white,
     outcome,
-    outcomeText: outcome ? describeOutcome(outcome, match[outcome.winner]) : null,
+    outcomeText: outcome
+      ? describeOutcome(outcome, outcome.winner ? match[outcome.winner] : null)
+      : null,
     completed,
     canScore: !completed && !decisive,
     canStartTimer:
@@ -225,7 +230,7 @@ function teamView(state: MatchState, bout: BoutState, completed: boolean): TeamV
 }
 
 function describeBout(result: BoutResult, row: BoutRowView): string {
-  if (result.winner === null) return 'Hikiwake';
+  if (result.winner === null) return describeOutcome(result, null);
   const who = row[result.winner]?.name ?? sideName(result.winner);
   return describeOutcome(result, { name: who });
 }

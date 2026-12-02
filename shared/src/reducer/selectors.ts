@@ -30,7 +30,7 @@ export function boutOutcome(bout: BoutState, rules: RulesConfig): Outcome | null
  * A decisive outcome ends scoring. A lead at time expiry is not decisive: a point
  * awarded at the buzzer can still be entered and may tie the match.
  */
-export const isDecisive = (outcome: Outcome | null): boolean =>
+export const isDecisive = (outcome: BoutResult | null): boolean =>
   outcome !== null && outcome.resultType !== 'time';
 
 export const activeBout = (state: MatchState): BoutState | null =>
@@ -73,7 +73,8 @@ export function canDrawBout(state: MatchState): boolean {
   );
 }
 
-export function matchOutcome(state: MatchState): Outcome | null {
+/** The match result: a winner, or hikiwake for a drawn team match in a pool. */
+export function matchOutcome(state: MatchState): BoutResult | null {
   if (state.override) return state.override;
   if (state.finalOutcome) return state.finalOutcome;
   // A team match's result comes from all its bouts, not the bout on the mat.
@@ -115,8 +116,11 @@ const isLevel = (state: MatchState): boolean => {
   return s.red.wins === s.white.wins && s.red.ippon === s.white.ippon;
 };
 
-/** Team result: more bout wins, then more ippon, then the daihyosen winner. */
-export function teamOutcome(state: MatchState): Outcome | null {
+/**
+ * Team result: more bout wins, then more ippon, then the daihyosen winner. Level teams
+ * draw (hikiwake) when the rules allow it, unless a daihyosen was started anyway.
+ */
+export function teamOutcome(state: MatchState): BoutResult | null {
   if (!regularBouts(state).every(isBoutFinished)) return null;
   const { red, white } = teamScore(state);
   const wins = `Wins ${red.wins}–${white.wins}`;
@@ -131,6 +135,13 @@ export function teamOutcome(state: MatchState): Outcome | null {
     };
   }
   const d = state.bouts.find((b) => b.daihyosen);
+  if (!d && state.rules.teamDrawAllowed) {
+    return {
+      winner: null,
+      resultType: 'hikiwake',
+      reason: `${wins}, ippon ${red.ippon}–${white.ippon}`,
+    };
+  }
   const w = d?.result?.winner;
   return w ? { winner: w, resultType: 'team', reason: 'Daihyosen' } : null;
 }

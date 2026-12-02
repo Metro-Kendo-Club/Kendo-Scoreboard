@@ -11,7 +11,7 @@ import {
   type TeamSize,
 } from '../domain/types.js';
 import type { RosterTeam } from '../import/team-roster.js';
-import type { MatchProgress } from '../reducer/selectors.js';
+import type { MatchProgress, TeamTally } from '../reducer/selectors.js';
 import type { CourtInfo, MatchSummary } from '../realtime/protocol.js';
 
 export const MAX_COURTS = 12;
@@ -139,6 +139,19 @@ export const createMatchSchema = z
         : m.redPlayerId !== m.whitePlayerId,
     { message: 'A side cannot fight itself', path: ['whitePlayerId'] },
   );
+
+/** A pool: every pairing of its teams is created as a team match. */
+export const createPoolSchema = z.object({
+  divisionId: id,
+  name: z.string().trim().min(1, 'Name the pool').max(50),
+  teamIds: z
+    .array(id)
+    .min(3, 'A pool needs at least 3 teams; for 2 teams create one match instead')
+    .max(8, 'A pool can have at most 8 teams')
+    .refine((ids) => new Set(ids).size === ids.length, 'Each team can be in the pool once'),
+  courtId: id.nullable().default(null),
+});
+export type CreatePool = z.input<typeof createPoolSchema>;
 
 /** A team match's lineup before it starts: a player id or null (empty) per position. */
 export const setLineupSchema = z.object({
@@ -291,6 +304,10 @@ export interface AdminMatchDto extends MatchSummary {
   winnerSide: Side | null;
   resultType: ResultType | null;
   completedAt: number | null;
+  /** Pool (round-robin) the match belongs to, e.g. "Pool A". */
+  pool: string | null;
+  /** Team matches that have been played: bout wins and ippon per team. */
+  teamTally: Record<Side, TeamTally> | null;
 }
 
 export interface CourtBoardDto {

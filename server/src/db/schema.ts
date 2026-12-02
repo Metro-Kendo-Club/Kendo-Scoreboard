@@ -170,6 +170,8 @@ export const matches = sqliteTable(
     lineupJson: text('lineup_json'),
     /** One-off matches: a stage label such as "Semifinal A", shown on every screen. */
     label: text('label'),
+    /** Pool (round-robin) matches: the pool's name. Team draws are allowed in pools. */
+    pool: text('pool'),
     /** Encho settings that override the division's for this match, e.g. per stage. */
     rulesOverrideJson: text('rules_override_json'),
     /** Where the winner goes. */

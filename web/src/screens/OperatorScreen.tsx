@@ -443,18 +443,21 @@ function TeamActions({
   send: (cmd: OperatorCommandInput) => Promise<boolean>;
   openDialog: (d: Dialog) => void;
 }) {
-  if (view.canComplete) {
+  // A level pool match can be finished as hikiwake, or the officials may call a daihyosen.
+  if (view.canComplete || team.canStartDaihyosen) {
     return (
-      <BigButton tone="go" disabled={disabled} onClick={() => openDialog('complete')}>
-        Finish team match…
-      </BigButton>
-    );
-  }
-  if (team.canStartDaihyosen) {
-    return (
-      <BigButton tone="warn" disabled={disabled} onClick={() => openDialog('daihyosen')}>
-        Daihyosen…
-      </BigButton>
+      <>
+        {team.canStartDaihyosen && (
+          <BigButton tone="warn" disabled={disabled} onClick={() => openDialog('daihyosen')}>
+            Daihyosen…
+          </BigButton>
+        )}
+        {view.canComplete && (
+          <BigButton tone="go" disabled={disabled} onClick={() => openDialog('complete')}>
+            {view.outcome?.winner === null ? 'Finish as hikiwake…' : 'Finish team match…'}
+          </BigButton>
+        )}
+      </>
     );
   }
   return (

@@ -104,6 +104,7 @@ function describeOne(e: MatchEvent, ctx: EventContext, bySeq: Map<number, MatchE
       return 'Daihyosen started';
     case 'match_completed': {
       const o = e.payload.outcome;
+      if (o.winner === null) return `Match finished: hikiwake${o.reason ? ` (${o.reason})` : ''}`;
       return `Match finished: ${who(ctx, o.winner)} wins (${RESULT_LABELS[o.resultType]})`;
     }
     case 'event_undone': {

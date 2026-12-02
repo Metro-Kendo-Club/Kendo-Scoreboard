@@ -86,7 +86,9 @@ function MatchRow({ match: m }: { match: AdminMatchDto }) {
       <td className="pr-2 text-sm">
         {m.status === 'completed' && m.winnerSide && m.resultType
           ? `${winner?.name ?? sideName(m.winnerSide)} won · ${RESULT_LABELS[m.resultType]}`
-          : STATUS_LABELS[m.status]}
+          : m.status === 'completed' && m.resultType === 'hikiwake'
+            ? 'Hikiwake (draw)'
+            : STATUS_LABELS[m.status]}
       </td>
       <td className="text-right whitespace-nowrap">
         <Button size="sm" onClick={() => setEditing(true)}>

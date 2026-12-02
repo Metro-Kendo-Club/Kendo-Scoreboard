@@ -12,6 +12,8 @@ import {
   type TournamentSummaryDto,
   assignCourtSchema,
   createMatchSchema,
+  createPoolSchema,
+  roundRobinPairs,
   createPlayerSchema,
   createTournamentSchema,
   divisionInputSchema,
@@ -298,7 +300,9 @@ export class AdminService {
         current = {
           match: summary,
           progress: matchProgress(state),
-          outcomeText: outcome ? describeOutcome(outcome, summary[outcome.winner]) : null,
+          outcomeText: outcome
+            ? describeOutcome(outcome, outcome.winner ? summary[outcome.winner] : null)
+            : null,
         };
       }
       return { court, current, queue: courtQueue(this.db, court.id) };
@@ -599,6 +603,71 @@ export class AdminService {
     });
     this.opts.onChanged(input.courtId !== null ? [input.courtId] : []);
     return this.requireMatchDto(matchId);
+  }
+
+  /**
+   * A pool (round-robin) of teams: every pairing becomes a team match, in rounds so no
+   * team fights twice in a row where it can be avoided. Pool matches may end in hikiwake.
+   */
+  createPool(raw: unknown): AdminMatchDto[] {
+    const input = parse(createPoolSchema, raw);
+    const t = this.requireTournament();
+    const division = this.requireDivision(input.divisionId);
+    if (division.tournamentId !== t.id) {
+      throw new HttpError(400, 'VALIDATION', 'The division must belong to this tournament');
+    }
+    if (division.format !== 'team') {
+      throw new HttpError(400, 'VALIDATION', 'Pools are for team divisions');
+    }
+    if (input.courtId !== null) this.requireCourt(input.courtId, t.id);
+    const teams = input.teamIds.map((id) => this.requireTeam(id, division.id));
+    const taken = this.db
+      .select({ id: matches.id })
+      .from(matches)
+      .where(and(eq(matches.divisionId, division.id), eq(matches.pool, input.name)))
+      .get();
+    if (taken)
+      throw conflict('POOL_EXISTS', `${division.name} already has a pool named ${input.name}`);
+
+    const ids = this.db.transaction((tx) => {
+      const last = tx
+        .select({ n: max(matches.matchNumber) })
+        .from(matches)
+        .where(eq(matches.tournamentId, t.id))
+        .get();
+      let number = last?.n ?? 0;
+      const created = roundRobinPairs(teams.length).flatMap(([a, b]) => {
+        const red = teams[a];
+        const white = teams[b];
+        if (!red || !white) return [];
+        const lineup = {
+          red: this.rosterIds(red.id, division.teamSize),
+          white: this.rosterIds(white.id, division.teamSize),
+        };
+        return tx
+          .insert(matches)
+          .values({
+            tournamentId: t.id,
+            divisionId: division.id,
+            format: 'team',
+            redTeamId: red.id,
+            whiteTeamId: white.id,
+            lineupJson: JSON.stringify(lineup),
+            pool: input.name,
+            label: input.name,
+            courtId: input.courtId,
+            // Ties on queue position fall back to id, so pairings queue in round order.
+            queuePosition: input.courtId !== null ? Number.MAX_SAFE_INTEGER : null,
+            matchNumber: ++number,
+          })
+          .returning({ id: matches.id })
+          .get().id;
+      });
+      if (input.courtId !== null) normalizeQueue(tx, input.courtId);
+      return created;
+    });
+    this.opts.onChanged(input.courtId !== null ? [input.courtId] : []);
+    return ids.map((id) => this.requireMatchDto(id));
   }
 
   /**

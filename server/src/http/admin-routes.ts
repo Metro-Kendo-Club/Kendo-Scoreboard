@@ -107,6 +107,7 @@ export function registerAdminRoutes(
 
   app.get('/api/matches', async () => ok(admin.listMatches()));
   app.post('/api/matches', async (req) => ok(admin.createMatch(req.body)));
+  app.post('/api/pools', async (req) => ok(admin.createPool(req.body)));
   app.post('/api/matches/:id/court', async (req) => ok(admin.assignCourt(idOf(req), req.body)));
   app.delete('/api/matches/:id', async (req) => {
     admin.deleteMatch(idOf(req));

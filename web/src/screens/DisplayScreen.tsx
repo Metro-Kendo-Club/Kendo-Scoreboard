@@ -177,7 +177,7 @@ function TeamMatch({
       )}
       <ScoreSheet team={team} />
       {banner && (
-        <footer className="flex h-[12vh] flex-col items-center justify-center bg-neutral-950">
+        <footer className="flex min-h-[12vh] flex-col items-center justify-center gap-[0.5vh] bg-neutral-950 py-[1.5vh]">
           <span className="truncate text-[min(3.5vw,6vh)] leading-tight font-black text-amber-400">
             {banner}
           </span>

@@ -117,7 +117,10 @@ export class MatchService {
       courtId,
       {
         type: 'load',
-        rules: this.rulesFor(match.divisionId, match.rulesOverrideJson),
+        rules: {
+          ...this.rulesFor(match.divisionId, match.rulesOverrideJson),
+          teamDrawAllowed: match.pool !== null,
+        },
         courtId,
         format: match.format,
         boutCount: team ? this.teamSizeFor(match.divisionId) : 1,

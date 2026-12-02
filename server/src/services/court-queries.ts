@@ -2,6 +2,7 @@ import {
   enchoOverrideSchema,
   projectMatch,
   roundLabel,
+  teamScore,
   type CompetitorInfo,
   type Lineup,
   type AdminMatchDto,
@@ -91,6 +92,8 @@ export function selectMatches(db: Executor, where: SQL | undefined): AdminMatchD
     .select({
       format: matches.format,
       label: matches.label,
+      pool: matches.pool,
+      stateJson: matches.stateJson,
       lineupJson: matches.lineupJson,
       rulesOverrideJson: matches.rulesOverrideJson,
       redTeamId: matches.redTeamId,
@@ -167,6 +170,11 @@ export function selectMatches(db: Executor, where: SQL | undefined): AdminMatchD
       winnerSide: r.winnerSide,
       resultType: r.resultType,
       completedAt: r.completedAt,
+      pool: r.pool,
+      teamTally:
+        r.format === 'team' && r.stateJson && r.status === 'completed'
+          ? teamScore(JSON.parse(r.stateJson) as MatchState)
+          : null,
       red:
         r.format === 'team'
           ? team(r.redTeamId, r.redTeamName)

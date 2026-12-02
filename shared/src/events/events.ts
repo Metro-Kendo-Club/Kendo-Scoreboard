@@ -18,7 +18,11 @@ export const outcomeSchema = z.object({
 
 const boutResultSchema = z.union([
   outcomeSchema,
-  z.object({ winner: z.null(), resultType: z.literal('hikiwake'), reason: z.null() }),
+  z.object({
+    winner: z.null(),
+    resultType: z.literal('hikiwake'),
+    reason: z.string().max(500).nullable(),
+  }),
 ]);
 
 const lineupMember = z.object({
@@ -68,7 +72,8 @@ export const eventPayloadSchemas = {
     red: z.number().int().min(0).nullable().default(null),
     white: z.number().int().min(0).nullable().default(null),
   }),
-  match_completed: z.object({ outcome: outcomeSchema }),
+  /** A team match in a pool may end in hikiwake, with no winner. */
+  match_completed: z.object({ outcome: boutResultSchema }),
   event_undone: z.object({ targetSeq: z.number().int().positive() }),
   admin_edit: z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('set_result'), outcome: outcomeSchema, note: z.string().max(500) }),

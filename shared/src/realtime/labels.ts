@@ -17,6 +17,7 @@ export const RESULT_LABELS: Record<ResultType, string> = {
   bye: 'Bye',
   admin: 'Admin',
   team: 'Team result',
+  hikiwake: 'Hikiwake',
 };
 
 /**

@@ -629,4 +629,71 @@ describe('team divisions', () => {
       error: { code: 'TEAM_IN_MATCHES' },
     });
   });
+
+  it('creates a pool of every pairing, allows a drawn match and reports the tally', async () => {
+    await start();
+    await ok('POST', '/api/tournament', { name: 'Inter-club shiai' });
+    const div = await ok<DivisionDto>('POST', '/api/divisions', {
+      name: 'Pool teams',
+      format: 'team',
+      teamSize: 3,
+      rules: { matchTimeMs: 180_000, enchoEnabled: false },
+    });
+    await ok('POST', '/api/teams/roster/commit', {
+      divisionId: div.id,
+      text: ['North\tAna\tBen\tCai', 'East\tDan\tEva\tFin', 'West\tGil\tHal\tIvy'].join('\n'),
+    });
+    const teams = await ok<TeamDto[]>('GET', '/api/teams');
+    const t = await ok<TournamentDto>('GET', '/api/tournament');
+    const court1 = t.courts[0]!.id;
+    const teamIds = teams.map((x) => x.id);
+
+    const two = await api('POST', '/api/pools', {
+      divisionId: div.id,
+      name: 'A',
+      teamIds: teamIds.slice(0, 2),
+    });
+    expect(two.status).toBe(400);
+    const pool = await ok<AdminMatchDto[]>('POST', '/api/pools', {
+      divisionId: div.id,
+      name: 'Pool A',
+      teamIds,
+      courtId: court1,
+    });
+    expect(pool).toHaveLength(3);
+    const pairs = pool.map((m) => [m.red!.teamId, m.white!.teamId].sort().join('-'));
+    expect(new Set(pairs).size).toBe(3);
+    expect(pool.every((m) => m.pool === 'Pool A' && m.roundLabel === 'Pool A')).toBe(true);
+    // Queued on the court in the order they were created.
+    expect((await queueOf(1)).map((m) => m.id)).toEqual(pool.map((m) => m.id));
+    const again = await api('POST', '/api/pools', { divisionId: div.id, name: 'Pool A', teamIds });
+    expect(again.status).toBe(409);
+
+    // Nobody shows up on either side: every bout is hikiwake, so the pool match is drawn.
+    const first = pool[0]!;
+    await ok('PUT', `/api/matches/${first.id}/lineup`, {
+      red: [null, null, null],
+      white: [null, null, null],
+    });
+    const op: Client = connect(url, { transports: ['websocket'], reconnection: false });
+    clients.push(op);
+    await op.emitWithAck('court:join', { courtNumber: 1, role: 'operator' });
+    expect(
+      await op.emitWithAck('match:load', { matchId: first.id, clientCmdId: 'load-pool-0001' }),
+    ).toMatchObject({ ok: true });
+    expect(
+      await op.emitWithAck('match:command', {
+        type: 'completeMatch',
+        matchId: first.id,
+        clientCmdId: 'done-pool-0001',
+      }),
+    ).toMatchObject({ ok: true });
+    const done = (await ok<AdminMatchDto[]>('GET', '/api/matches')).find((m) => m.id === first.id);
+    expect(done).toMatchObject({
+      status: 'completed',
+      winnerSide: null,
+      resultType: 'hikiwake',
+      teamTally: { red: { wins: 0, ippon: 0 }, white: { wins: 0, ippon: 0 } },
+    });
+  });
 });

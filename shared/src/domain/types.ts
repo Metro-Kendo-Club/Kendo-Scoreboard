@@ -20,6 +20,7 @@ export type PointKind = Technique | 'hansoku';
  * - bye:      bracket bye, no match played
  * - admin:    result set or corrected by an admin edit
  * - team:     team match decided by bout wins, then ippon, then daihyosen
+ * - hikiwake: a draw with no winner (team bouts, and team matches in a pool)
  */
 export const RESULT_TYPES = [
   'points',
@@ -30,6 +31,7 @@ export const RESULT_TYPES = [
   'bye',
   'admin',
   'team',
+  'hikiwake',
 ] as const;
 export type ResultType = (typeof RESULT_TYPES)[number];
 
@@ -74,5 +76,8 @@ export interface LineupMember {
 /** Who fights each position in a team match; null is an empty position (fusensho). */
 export type Lineup = Record<Side, (LineupMember | null)[]>;
 
-/** How one bout of a team match ended: a win, or hikiwake (a draw, no winner). */
-export type BoutResult = Outcome | { winner: null; resultType: 'hikiwake'; reason: null };
+/**
+ * How one bout of a team match ended: a win, or hikiwake (a draw, no winner). Also how a
+ * whole match ended: a team match in a pool may be drawn.
+ */
+export type BoutResult = Outcome | { winner: null; resultType: 'hikiwake'; reason: string | null };

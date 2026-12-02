@@ -40,6 +40,8 @@ function match(
     winnerSide,
     resultType: winnerSide ? 'points' : null,
     completedAt: winnerSide ? 1 : null,
+    pool: null,
+    teamTally: null,
     score: winnerSide
       ? { red: ['M', 'M'], white: [], hansoku: { red: 0, white: 0 }, encho: false }
       : null,
