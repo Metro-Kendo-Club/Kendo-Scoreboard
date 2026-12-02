@@ -67,9 +67,11 @@ export class PdfRenderer {
     if (!this.browserPath) return Promise.reject(unavailable('no browser found'));
     if (!this.browser) {
       const path = this.browserPath;
+      // Amp orbs (cloud dev sandboxes) have no usable Chrome sandbox; never skip it elsewhere.
+      const args = process.env.AMP_ORB ? ['--disable-gpu', '--no-sandbox'] : ['--disable-gpu'];
       this.browser = import('puppeteer-core')
         .then(({ default: puppeteer }) =>
-          puppeteer.launch({ executablePath: path, headless: true, args: ['--disable-gpu'] }),
+          puppeteer.launch({ executablePath: path, headless: true, args }),
         )
         .then((b) => {
           // If the browser dies, start a fresh one next time.
