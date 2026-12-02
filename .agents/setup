@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# Prepares an Amp orb: installs the Node.js major pinned in .nvmrc and the npm workspace dependencies.
+set -euo pipefail
+
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+step() {
+	local label=$1 start=$SECONDS
+	shift
+	echo "==> $label"
+	"$@"
+	echo "    $label took $((SECONDS - start))s"
+}
+
+node_major="$(tr -d '[:space:]v' < .nvmrc)"
+node_dir="$HOME/.local/node-$node_major"
+
+install_node() {
+	if [[ "$("$node_dir/bin/node" --version 2>/dev/null)" == "v$node_major."* ]]; then
+		echo "    $("$node_dir/bin/node" --version) already installed"
+		return
+	fi
+	local base="https://nodejs.org/dist/latest-v$node_major.x" tmp
+	local shasum tarball
+	shasum="$(curl -fsSL --compressed "$base/SHASUMS256.txt" | grep -E ' node-v[0-9.]+-linux-x64\.tar\.xz$')"
+	tarball="${shasum##* }"
+	tmp="$(mktemp -d)"
+	curl -fsSL "$base/$tarball" -o "$tmp/$tarball"
+	(cd "$tmp" && echo "$shasum" | sha256sum -c --quiet -)
+	rm -rf "$node_dir"
+	mkdir -p "$node_dir"
+	tar -xJf "$tmp/$tarball" -C "$node_dir" --strip-components=1
+	rm -rf "$tmp"
+	echo "    installed $("$node_dir/bin/node" --version)"
+}
+
+# Amp keeps PATH directories that setup adds in ~/.bash_profile, so Amp and orb services get this Node.
+persist_path() {
+	local line="export PATH=\"$node_dir/bin:\$PATH\""
+	grep -Fqx "$line" "$HOME/.bash_profile" 2>/dev/null || printf '\n%s\n' "$line" >> "$HOME/.bash_profile"
+}
+
+install_dependencies() {
+	# npm ci reinstalls from scratch; on a warm orb, npm install only checks the lockfile.
+	if [[ -d node_modules ]]; then
+		npm install --no-audit --no-fund
+	else
+		npm ci --no-audit --no-fund
+	fi
+}
+
+# PDF export looks for Chrome in standard locations; point one at the orb's Chrome for Testing.
+link_chrome() {
+	local chrome
+	chrome="$(find "$HOME/.agent-browser/browsers" -maxdepth 2 -name chrome -type f -executable 2>/dev/null | sort -V | tail -n1)"
+	if [[ -z "$chrome" ]]; then
+		echo "    no Chrome for Testing found; PDF export will be unavailable"
+	elif [[ -e /usr/bin/chromium && ! -L /usr/bin/chromium ]]; then
+		echo "    /usr/bin/chromium is already installed"
+	elif [[ "$(readlink /usr/bin/chromium)" != "$chrome" ]]; then
+		sudo ln -sfn "$chrome" /usr/bin/chromium
+	fi
+}
+
+step "Node.js $node_major" install_node
+step "Chrome for PDF export" link_chrome
+step "PATH in ~/.bash_profile" persist_path
+export PATH="$node_dir/bin:$PATH"
+step "npm dependencies" install_dependencies

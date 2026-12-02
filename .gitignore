@@ -8,3 +8,4 @@ backups/
 *.db-shm
 coverage/
 .env
+.amp/portals/

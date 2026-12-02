@@ -1,0 +1,18 @@
+services:
+  server:
+    # Fixed port: the web dev server proxies /api and /socket.io to localhost:3000.
+    command: npm run dev:server
+    port: 3000
+    health: /api/health
+  web:
+    command: npm run dev -w web -- --port "$PORT" --strictPort
+    env:
+      KENDO_SERVER: http://localhost:3000
+    portal:
+      url: /admin
+      title: Kendo Scoreboard admin
+    portals:
+      - url: /court/1/operator
+        title: Court 1 operator
+      - url: /court/1/display
+        title: Court 1 display
