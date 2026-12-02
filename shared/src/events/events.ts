@@ -21,6 +21,14 @@ const boutResultSchema = z.union([
   z.object({ winner: z.null(), resultType: z.literal('hikiwake'), reason: z.null() }),
 ]);
 
+const lineupMember = z.object({
+  playerId: z.number().int(),
+  name: z.string(),
+  rank: z.string().nullable(),
+});
+const lineupSide = z.array(lineupMember.nullable()).max(10);
+const lineupSchema = z.object({ red: lineupSide, white: lineupSide });
+
 const entryPair = z.object({
   red: z.number().int().nullable(),
   white: z.number().int().nullable(),
@@ -34,6 +42,8 @@ export const eventPayloadSchemas = {
     format: z.enum(MATCH_FORMATS).default('individual'),
     /** One for an individual match; one per position for a team match. */
     boutCount: z.number().int().min(1).max(10).default(1),
+    /** Team matches: who fights each position, snapshotted when the match is loaded. */
+    lineup: lineupSchema.nullable().default(null),
   }),
   point_scored: z.object({ side, technique: z.enum(TECHNIQUES) }),
   hansoku_given: z.object({ side }),
@@ -53,7 +63,11 @@ export const eventPayloadSchemas = {
   /** Team matches: the current bout ended; play moves on to the next bout. */
   bout_completed: z.object({ result: boutResultSchema }),
   /** Team matches: both teams level on wins and ippon; one sudden-death bout follows. */
-  daihyosen_started: z.object({}),
+  daihyosen_started: z.object({
+    /** Lineup positions of the two representatives, when chosen. */
+    red: z.number().int().min(0).nullable().default(null),
+    white: z.number().int().min(0).nullable().default(null),
+  }),
   match_completed: z.object({ outcome: outcomeSchema }),
   event_undone: z.object({ targetSeq: z.number().int().positive() }),
   admin_edit: z.discriminatedUnion('kind', [

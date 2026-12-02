@@ -64,5 +64,15 @@ export interface Outcome {
   reason: string | null;
 }
 
+/** A team member as fielded in one match. */
+export interface LineupMember {
+  playerId: number;
+  name: string;
+  rank: string | null;
+}
+
+/** Who fights each position in a team match; null is an empty position (fusensho). */
+export type Lineup = Record<Side, (LineupMember | null)[]>;
+
 /** How one bout of a team match ended: a win, or hikiwake (a draw, no winner). */
 export type BoutResult = Outcome | { winner: null; resultType: 'hikiwake'; reason: null };

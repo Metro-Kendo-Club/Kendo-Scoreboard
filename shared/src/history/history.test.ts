@@ -3,8 +3,8 @@ import { MatchHarness } from '../reducer/test-harness.js';
 import { describeEvents, formatScore, scoreSummary } from './history.js';
 
 const ctx = {
-  red: { entryId: 1, playerId: 1, name: 'Kenji', dojo: 'Metro Ken' },
-  white: { entryId: 2, playerId: 2, name: 'Maria', dojo: 'Metro Ken' },
+  red: { entryId: 1, playerId: 1, teamId: null, name: 'Kenji', dojo: 'Metro Ken' },
+  white: { entryId: 2, playerId: 2, teamId: null, name: 'Maria', dojo: 'Metro Ken' },
   courtNumber: (id: number) => (id === 1 ? 3 : null),
 };
 

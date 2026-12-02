@@ -10,9 +10,10 @@ const summary: MatchSummary = {
   divisionName: 'Open',
   round: 1,
   roundLabel: 'Final',
+  format: 'individual',
   status: 'in_progress',
-  red: { entryId: 1, playerId: 1, name: 'Aka Player', dojo: 'Dojo A' },
-  white: { entryId: 2, playerId: 2, name: 'Shiro Player', dojo: 'Dojo B' },
+  red: { entryId: 1, playerId: 1, teamId: null, name: 'Aka Player', dojo: 'Dojo A' },
+  white: { entryId: 2, playerId: 2, teamId: null, name: 'Shiro Player', dojo: 'Dojo B' },
 };
 
 function snap(h: MatchHarness): CourtSnapshot {

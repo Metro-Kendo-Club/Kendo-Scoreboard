@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { LoadMatchCommand, OperatorCommand } from '../commands/commands.js';
-import type { MatchStatus } from '../domain/types.js';
+import type { MatchFormat, MatchStatus } from '../domain/types.js';
 import type { DecideErrorCode } from '../reducer/decide.js';
 import type { MatchState } from '../reducer/state.js';
 
@@ -14,8 +14,12 @@ export const joinCourtSchema = z.object({
 export type JoinCourt = z.infer<typeof joinCourtSchema>;
 
 export interface CompetitorInfo {
+  /** The division entry, or for a team match the team. */
   entryId: number;
-  playerId: number;
+  /** Null for a team. */
+  playerId: number | null;
+  /** Null for a player. */
+  teamId: number | null;
   name: string;
   dojo: string;
 }
@@ -26,8 +30,9 @@ export interface MatchSummary {
   matchNumber: number | null;
   divisionName: string | null;
   round: number | null;
-  /** "Final", "Semi-final"... for bracket matches. */
+  /** "Final", "Semi-final"... for bracket matches, or the label given to a one-off match. */
   roundLabel: string | null;
+  format: MatchFormat;
   status: MatchStatus;
   red: CompetitorInfo | null;
   white: CompetitorInfo | null;

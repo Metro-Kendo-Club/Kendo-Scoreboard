@@ -1,9 +1,13 @@
 import {
   RESULT_LABELS,
+  positionLabel,
   sideName,
+  teamPositions,
   type AdminMatchDto,
   type EntryDto,
+  type PlayerDto,
   type Side,
+  type TeamDto,
 } from '@kendo/shared';
 import { useEffect, useState } from 'react';
 import { api } from './api.js';
@@ -30,7 +34,10 @@ export function MatchEditor({ match, onClose }: { match: AdminMatchDto; onClose:
         )}
         {match.status === 'in_progress' && ' · on court now'}
       </p>
-      {waiting && match.divisionId !== null && (
+      {waiting && match.format === 'team' && match.lineup && (
+        <LineupEditor match={match} onDone={onClose} />
+      )}
+      {waiting && match.format !== 'team' && match.divisionId !== null && (
         <PlayersEditor match={match} divisionId={match.divisionId} onDone={onClose} />
       )}
       {match.red && match.white ? (
@@ -181,6 +188,106 @@ function ResultEditor({ match, onDone }: { match: AdminMatchDto; onDone: () => v
           }}
         >
           {correcting ? 'Correct result' : 'Set result'}
+        </Button>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * Who fights each position in a team match. Starts from the team's roster order; any
+ * registered player can stand in, and an empty position is a fusensho for the opponent.
+ */
+function LineupEditor({ match, onDone }: { match: AdminMatchDto; onDone: () => void }) {
+  const lineup = match.lineup ?? { red: [], white: [] };
+  const ids = (side: Side) => lineup[side].map((m) => (m ? String(m.playerId) : ''));
+  const [draft, setDraft] = useState({ red: ids('red'), white: ids('white') });
+  const [players, setPlayers] = useState<PlayerDto[] | null>(null);
+  const [teams, setTeams] = useState<TeamDto[]>([]);
+  const save = useAction();
+  const load = useAction();
+  const size = lineup.red.length;
+  const labels = teamPositions(size === 3 ? 3 : 5).map(positionLabel);
+
+  const runLoad = load.run;
+  useEffect(() => {
+    void runLoad(async () => {
+      const [p, t] = await Promise.all([
+        api<PlayerDto[]>('GET', '/api/players'),
+        api<TeamDto[]>('GET', '/api/teams'),
+      ]);
+      setPlayers(p);
+      setTeams(t);
+    });
+  }, [runLoad]);
+
+  const picked = new Set([...draft.red, ...draft.white].filter(Boolean));
+  const select = (side: Side, i: number) => {
+    const teamId = match[side]?.teamId;
+    const roster = new Set(teams.find((t) => t.id === teamId)?.members.map((m) => m.playerId));
+    const value = draft[side][i] ?? '';
+    const option = (p: PlayerDto) => (
+      <option key={p.id} value={p.id} disabled={picked.has(String(p.id)) && String(p.id) !== value}>
+        {p.name}
+        {p.rank ? ` (${p.rank})` : ''}
+      </option>
+    );
+    return (
+      <select
+        className={inputClass}
+        aria-label={`${match[side]?.name ?? sideName(side)} ${labels[i]}`}
+        value={value}
+        onChange={(e) => {
+          const next = draft[side].slice();
+          next[i] = e.target.value;
+          setDraft({ ...draft, [side]: next });
+        }}
+      >
+        <option value="">Empty (fusensho)</option>
+        <optgroup label="Team">{players?.filter((p) => roster.has(p.id)).map(option)}</optgroup>
+        <optgroup label="Substitutes">
+          {players?.filter((p) => !roster.has(p.id)).map(option)}
+        </optgroup>
+      </select>
+    );
+  };
+
+  return (
+    <section className="flex flex-col gap-3 rounded-xl border border-neutral-800 p-3">
+      <h3 className="font-semibold">Lineup</h3>
+      <p className="text-sm text-neutral-400">
+        Who fights each position. Changes are possible until the match is loaded on a court.
+      </p>
+      <ErrorText error={load.error} />
+      <div className="grid grid-cols-[auto_1fr_1fr] items-center gap-2 text-sm">
+        <span />
+        <span className="font-semibold text-red-400">{match.red?.name}</span>
+        <span className="font-semibold">{match.white?.name}</span>
+        {labels.map((label, i) => (
+          <div key={label} className="contents">
+            <span className="pr-2 text-neutral-400">{label}</span>
+            {select('red', i)}
+            {select('white', i)}
+          </div>
+        ))}
+      </div>
+      <ErrorText error={save.error} />
+      <div>
+        <Button
+          tone="primary"
+          disabled={save.pending || players === null}
+          onClick={async () => {
+            const toIds = (side: Side) => draft[side].map((v) => (v ? Number(v) : null));
+            const ok = await save.run(() =>
+              api('PUT', `/api/matches/${match.id}/lineup`, {
+                red: toIds('red'),
+                white: toIds('white'),
+              }),
+            );
+            if (ok) onDone();
+          }}
+        >
+          Save lineup
         </Button>
       </div>
     </section>

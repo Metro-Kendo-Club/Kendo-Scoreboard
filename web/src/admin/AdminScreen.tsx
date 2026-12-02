@@ -268,6 +268,7 @@ function Admin() {
                 <MatchesTab
                   matches={data.matches}
                   players={data.players}
+                  teams={data.teams}
                   divisions={data.divisions}
                   courts={t.courts}
                 />

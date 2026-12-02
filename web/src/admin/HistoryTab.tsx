@@ -66,11 +66,16 @@ export function HistoryTab({
 
   const playerButton = (c: MatchHistoryDto['red'], red: boolean) => {
     if (!c) return <span className="text-neutral-500">TBD</span>;
+    const playerId = c.playerId;
+    // Teams have no player history; show the name only.
+    if (playerId === null) {
+      return <span className={`font-semibold ${red ? 'text-red-400' : ''}`}>{c.name}</span>;
+    }
     return (
       <button
         type="button"
         className={`text-left font-semibold underline-offset-2 hover:underline ${red ? 'text-red-400' : ''}`}
-        onClick={() => setOpenPlayer(c.playerId)}
+        onClick={() => setOpenPlayer(playerId)}
         title={`History for ${c.name}`}
       >
         {c.name}

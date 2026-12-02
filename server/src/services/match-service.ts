@@ -2,6 +2,7 @@ import {
   DEFAULT_RULES,
   activeBout,
   decide,
+  enchoOverrideSchema,
   msUntilExpiry,
   projectMatch,
   rulesConfigSchema,
@@ -17,7 +18,7 @@ import { eq, isNotNull } from 'drizzle-orm';
 import type { Db, Executor } from '../db/client.js';
 import { appendMatchEvents, hasCommand, loadMatchEvents } from '../db/event-store.js';
 import { courts, divisionEntries, divisions, matches } from '../db/schema.js';
-import { matchState } from './court-queries.js';
+import { matchState, selectMatches } from './court-queries.js';
 import { advanceWinner, hasStarted } from './advance.js';
 import { normalizeQueue } from './queue.js';
 
@@ -54,11 +55,12 @@ function toMatchCommand(cmd: OperatorCommand): MatchCommand {
         resultType: cmd.resultType,
         reason: cmd.reason,
       };
+    case 'startDaihyosen':
+      return { type: 'startDaihyosen', red: cmd.red, white: cmd.white };
     case 'startTimer':
     case 'stopTimer':
     case 'undo':
     case 'startEncho':
-    case 'startDaihyosen':
     case 'completeMatch':
       return { type: cmd.type };
   }
@@ -93,8 +95,12 @@ export class MatchService {
     if (match.status === 'completed' || match.status === 'in_progress') {
       return err('WRONG_MATCH', 'That match is not waiting to be played');
     }
-    if (match.redEntryId === null || match.whiteEntryId === null) {
-      return err('MATCH_NOT_READY', 'Both players must be known before this match can start');
+    const team = match.format === 'team';
+    const ready = team
+      ? match.redTeamId !== null && match.whiteTeamId !== null
+      : match.redEntryId !== null && match.whiteEntryId !== null;
+    if (!ready) {
+      return err('MATCH_NOT_READY', 'Both sides must be known before this match can start');
     }
     if (court.currentMatchId !== null) {
       const current = this.db
@@ -111,10 +117,11 @@ export class MatchService {
       courtId,
       {
         type: 'load',
-        rules: this.rulesFor(match.divisionId),
+        rules: this.rulesFor(match.divisionId, match.rulesOverrideJson),
         courtId,
         format: match.format,
-        boutCount: match.format === 'team' ? this.teamSizeFor(match.divisionId) : 1,
+        boutCount: team ? this.teamSizeFor(match.divisionId) : 1,
+        lineup: team ? (selectMatches(this.db, eq(matches.id, matchId))[0]?.lineup ?? null) : null,
       },
       clientCmdId,
     );
@@ -159,15 +166,20 @@ export class MatchService {
     return row?.teamSize === 3 ? 3 : 5;
   }
 
-  private rulesFor(divisionId: number | null): RulesConfig {
-    if (divisionId === null) return DEFAULT_RULES;
-    const row = this.db
-      .select({ rulesJson: divisions.rulesJson })
-      .from(divisions)
-      .where(eq(divisions.id, divisionId))
-      .get();
-    const parsed = rulesConfigSchema.safeParse(row ? JSON.parse(row.rulesJson) : {});
-    return parsed.success ? parsed.data : DEFAULT_RULES;
+  /** The division's rules, with this match's encho settings on top (e.g. per stage). */
+  private rulesFor(divisionId: number | null, overrideJson: string | null = null): RulesConfig {
+    let rules = DEFAULT_RULES;
+    if (divisionId !== null) {
+      const row = this.db
+        .select({ rulesJson: divisions.rulesJson })
+        .from(divisions)
+        .where(eq(divisions.id, divisionId))
+        .get();
+      const parsed = rulesConfigSchema.safeParse(row ? JSON.parse(row.rulesJson) : {});
+      if (parsed.success) rules = parsed.data;
+    }
+    const override = overrideJson ? enchoOverrideSchema.safeParse(JSON.parse(overrideJson)) : null;
+    return override?.success ? { ...rules, ...override.data } : rules;
   }
 
   /**
@@ -178,8 +190,15 @@ export class MatchService {
     const m = this.db.select().from(matches).where(eq(matches.id, matchId)).get();
     if (!m) return err('MATCH_NOT_FOUND', 'Match not found');
     if (m.resultType === 'bye') return err('WRONG_MATCH', 'A bye has no result to change');
-    const entry = winner === 'red' ? m.redEntryId : m.whiteEntryId;
-    if (entry === null) return err('MATCH_NOT_READY', 'That side has no player yet');
+    const entry =
+      m.format === 'team'
+        ? winner === 'red'
+          ? m.redTeamId
+          : m.whiteTeamId
+        : winner === 'red'
+          ? m.redEntryId
+          : m.whiteEntryId;
+    if (entry === null) return err('MATCH_NOT_READY', 'That side has no competitor yet');
     if (m.nextMatchId !== null && m.nextSide !== null) {
       const next = this.db.select().from(matches).where(eq(matches.id, m.nextMatchId)).get();
       const placed = next ? (m.nextSide === 'red' ? next.redEntryId : next.whiteEntryId) : null;
@@ -216,6 +235,9 @@ export class MatchService {
       return err('MATCH_STARTED', 'Players can only be changed before the match is loaded');
     }
     if (m.resultType === 'bye') return err('WRONG_MATCH', 'Byes cannot be edited');
+    if (m.format === 'team') {
+      return err('VALIDATION', 'To change the teams, delete this match and create it again');
+    }
     for (const id of [redEntryId, whiteEntryId]) {
       if (id === null) continue;
       const e = this.db.select().from(divisionEntries).where(eq(divisionEntries.id, id)).get();

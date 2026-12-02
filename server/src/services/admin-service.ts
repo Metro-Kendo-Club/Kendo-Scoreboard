@@ -16,6 +16,7 @@ import {
   createTournamentSchema,
   divisionInputSchema,
   queueOrderSchema,
+  setLineupSchema,
   updateTournamentSchema,
 } from '@kendo/shared';
 import { and, asc, count, desc, eq, inArray, isNull, max, ne, or, type SQL } from 'drizzle-orm';
@@ -528,20 +529,53 @@ export class AdminService {
     const input = parse(createMatchSchema, raw);
     const t = this.requireTournament();
     const division = this.requireDivision(input.divisionId);
-    const red = this.requirePlayer(input.redPlayerId);
-    const white = this.requirePlayer(input.whitePlayerId);
-    if (
-      division.tournamentId !== t.id ||
-      red.tournamentId !== t.id ||
-      white.tournamentId !== t.id
-    ) {
-      throw new HttpError(400, 'VALIDATION', 'Division and players must belong to this tournament');
+    if (division.tournamentId !== t.id) {
+      throw new HttpError(400, 'VALIDATION', 'The division must belong to this tournament');
     }
     if (input.courtId !== null) this.requireCourt(input.courtId, t.id);
+    const team = division.format === 'team';
+    const extra = {
+      label: input.label,
+      rulesOverrideJson: input.encho ? JSON.stringify(input.encho) : null,
+    };
 
     const matchId = this.db.transaction((tx) => {
-      const redEntryId = ensureEntry(tx, division.id, red.id);
-      const whiteEntryId = ensureEntry(tx, division.id, white.id);
+      let sides: Partial<typeof matches.$inferInsert>;
+      if (team) {
+        if (input.redTeamId === undefined || input.whiteTeamId === undefined) {
+          throw new HttpError(
+            400,
+            'VALIDATION',
+            `${division.name} is a team division: choose two teams`,
+          );
+        }
+        const red = this.requireTeam(input.redTeamId, division.id);
+        const white = this.requireTeam(input.whiteTeamId, division.id);
+        // Each team fields its roster order; it can be changed per match before loading.
+        const lineup = {
+          red: this.rosterIds(red.id, division.teamSize),
+          white: this.rosterIds(white.id, division.teamSize),
+        };
+        sides = {
+          format: 'team',
+          redTeamId: red.id,
+          whiteTeamId: white.id,
+          lineupJson: JSON.stringify(lineup),
+        };
+      } else {
+        if (input.redPlayerId === undefined || input.whitePlayerId === undefined) {
+          throw new HttpError(400, 'VALIDATION', 'Choose two players');
+        }
+        const red = this.requirePlayer(input.redPlayerId);
+        const white = this.requirePlayer(input.whitePlayerId);
+        if (red.tournamentId !== t.id || white.tournamentId !== t.id) {
+          throw new HttpError(400, 'VALIDATION', 'Players must belong to this tournament');
+        }
+        sides = {
+          redEntryId: ensureEntry(tx, division.id, red.id),
+          whiteEntryId: ensureEntry(tx, division.id, white.id),
+        };
+      }
       const last = tx
         .select({ n: max(matches.matchNumber) })
         .from(matches)
@@ -552,8 +586,8 @@ export class AdminService {
         .values({
           tournamentId: t.id,
           divisionId: division.id,
-          redEntryId,
-          whiteEntryId,
+          ...sides,
+          ...extra,
           courtId: input.courtId,
           queuePosition: input.courtId !== null ? Number.MAX_SAFE_INTEGER : null,
           matchNumber: (last?.n ?? 0) + 1,
@@ -565,6 +599,64 @@ export class AdminService {
     });
     this.opts.onChanged(input.courtId !== null ? [input.courtId] : []);
     return this.requireMatchDto(matchId);
+  }
+
+  /**
+   * Set who fights each position of a waiting team match. Any player in the tournament
+   * may stand in (a substitute); null leaves a position empty, a fusensho for the opponent.
+   */
+  setLineup(matchId: number, raw: unknown): AdminMatchDto {
+    const input = parse(setLineupSchema, raw);
+    const m = this.requireWaitingMatch(matchId);
+    if (m.format !== 'team' || m.divisionId === null) {
+      throw new HttpError(400, 'VALIDATION', 'Only team matches have a lineup');
+    }
+    const size = this.requireDivision(m.divisionId).teamSize;
+    if (input.red.length !== size || input.white.length !== size) {
+      throw new HttpError(400, 'VALIDATION', `The lineup must have ${size} positions per team`);
+    }
+    const ids = [...input.red, ...input.white].filter((x): x is number => x !== null);
+    if (new Set(ids).size !== ids.length) {
+      throw new HttpError(400, 'VALIDATION', 'A player can only fight once in a match');
+    }
+    if (ids.length > 0) {
+      const found = this.db
+        .select({ id: players.id })
+        .from(players)
+        .where(and(inArray(players.id, ids), eq(players.tournamentId, m.tournamentId)))
+        .all();
+      if (found.length !== ids.length) {
+        throw new HttpError(400, 'VALIDATION', 'Some players were not found in this tournament');
+      }
+    }
+    this.db
+      .update(matches)
+      .set({ lineupJson: JSON.stringify({ red: input.red, white: input.white }) })
+      .where(eq(matches.id, matchId))
+      .run();
+    this.opts.onChanged(m.courtId !== null ? [m.courtId] : []);
+    return this.requireMatchDto(matchId);
+  }
+
+  private requireTeam(id: number, divisionId: number) {
+    const team = this.db.select().from(teams).where(eq(teams.id, id)).get();
+    if (!team || team.divisionId !== divisionId) {
+      throw new HttpError(400, 'VALIDATION', "Both teams must be in this match's division");
+    }
+    return team;
+  }
+
+  /** The roster as player ids per position, null where a position is empty. */
+  private rosterIds(teamId: number, size: number): (number | null)[] {
+    const members = this.db
+      .select({ position: teamMembers.position, playerId: teamMembers.playerId })
+      .from(teamMembers)
+      .where(eq(teamMembers.teamId, teamId))
+      .all();
+    return Array.from(
+      { length: size },
+      (_, i) => members.find((x) => x.position === i)?.playerId ?? null,
+    );
   }
 
   /** Move a waiting match to the end of another court's queue, or unassign it (null). */

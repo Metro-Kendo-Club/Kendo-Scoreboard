@@ -766,4 +766,62 @@ describe('team matches', () => {
     expect(h.state.bouts).toHaveLength(1);
     expect(canStartDaihyosen(h.state)).toBe(true);
   });
+
+  const member = (playerId: number, name: string) => ({ playerId, name, rank: null });
+  const withLineup = (red: (string | null)[], white: (string | null)[]) => {
+    const h = new MatchHarness({}, false);
+    const side = (names: (string | null)[], base: number) =>
+      names.map((n, i) => (n ? member(base + i, n) : null));
+    h.ok({
+      type: 'load',
+      rules: { ...DEFAULT_RULES, enchoEnabled: false },
+      courtId: 1,
+      format: 'team',
+      boutCount: red.length,
+      lineup: { red: side(red, 10), white: side(white, 20) },
+    });
+    return h;
+  };
+
+  it('gives fusensho for empty positions and skips those bouts', () => {
+    // Red has no jiho; nobody fights chuken.
+    const h = withLineup(['A', null, null, 'D', 'E'], ['V', 'W', null, 'Y', 'Z']);
+    expect(h.state.lineup?.red[3]?.name).toBe('D');
+    expect(h.state.bouts.map((b) => b.result?.resultType ?? null)).toEqual([
+      null,
+      'forfeit',
+      'hikiwake',
+      null,
+      null,
+    ]);
+    expect(h.state.bouts[1]!.result?.winner).toBe('white');
+    expect(h.state.activeBout).toBe(0);
+
+    playBout(h, 'red');
+    expect(h.state.activeBout).toBe(3); // jiho and chuken are skipped
+    // Undo reopens senpo even though the bout before fukusho is a fusensho.
+    h.ok({ type: 'undo' });
+    expect(h.state.activeBout).toBe(0);
+    h.ok({ type: 'completeBout', draw: false });
+    h.ok({ type: 'startTimer' });
+    expect(h.err({ type: 'undo' })).toBe('BOUT_STARTED');
+
+    // The fusensho counts as a full 2-0 win for white.
+    expect(teamScore(h.state).white).toEqual({ wins: 1, ippon: 2 });
+  });
+
+  it('starts at the first fought bout when the first positions are empty', () => {
+    const h = withLineup([null, 'B', 'C'], ['X', 'Y', 'Z']);
+    expect(h.state.activeBout).toBe(1);
+  });
+
+  it('records the daihyosen representatives from the lineup', () => {
+    const h = withLineup(['A', 'B', 'C'], ['X', 'Y', 'Z']);
+    playBout(h, 'red');
+    playBout(h, 'white');
+    playBout(h, null);
+    expect(h.err({ type: 'startDaihyosen', red: 1, white: 5 })).toBe('INVALID');
+    h.ok({ type: 'startDaihyosen', red: 2, white: 0 });
+    expect(h.bout.representatives).toEqual({ red: member(12, 'C'), white: member(20, 'X') });
+  });
 });

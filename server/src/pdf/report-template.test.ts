@@ -5,6 +5,7 @@ import { bracketStandings, pageSize, renderDivisionReport } from './report-templ
 const person = (id: number, name: string) => ({
   entryId: id,
   playerId: id,
+  teamId: null,
   name,
   dojo: 'Metro Ken',
 });
@@ -25,6 +26,9 @@ function match(
     bracketId: 1,
     round,
     roundLabel: round === 2 ? 'Final' : 'Semi-final',
+    format: 'individual',
+    lineup: null,
+    encho: null,
     slot,
     started: winnerSide !== null,
     status: winnerSide ? 'completed' : 'scheduled',

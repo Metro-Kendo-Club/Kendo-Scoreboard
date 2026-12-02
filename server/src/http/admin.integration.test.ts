@@ -527,4 +527,106 @@ describe('team divisions', () => {
     });
     expect(bad.status).toBe(400);
   });
+
+  it('creates a team match from the rosters, edits its lineup and loads it on a court', async () => {
+    await start();
+    const div = await teamDivision();
+    await ok('POST', '/api/teams/roster/commit', {
+      divisionId: div.id,
+      text: roster,
+      numberPrefix: 'Mixed Team',
+    });
+    const [team1, team8] = await ok<TeamDto[]>('GET', '/api/teams');
+    const t = await ok<TournamentDto>('GET', '/api/tournament');
+    const court1 = t.courts[0]!.id;
+
+    // Players are for individual divisions; a team division needs teams.
+    const wrong = await api('POST', '/api/matches', {
+      divisionId: div.id,
+      redPlayerId: team1!.members[0]!.playerId,
+      whitePlayerId: team8!.members[0]!.playerId,
+    });
+    expect(wrong.status).toBe(400);
+
+    const m = await ok<AdminMatchDto>('POST', '/api/matches', {
+      divisionId: div.id,
+      redTeamId: team1!.id,
+      whiteTeamId: team8!.id,
+      courtId: court1,
+      label: 'Semifinal A',
+      encho: { enchoEnabled: true, enchoTimeMs: 60_000 },
+    });
+    expect(m).toMatchObject({
+      format: 'team',
+      roundLabel: 'Semifinal A',
+      red: { name: 'Mixed Team 1', teamId: team1!.id, playerId: null },
+      white: { name: 'Mixed Team 8' },
+      encho: { enchoEnabled: true, enchoTimeMs: 60_000 },
+    });
+    // The default lineup is the roster order; Team 8's empty chuken stays empty.
+    expect(m.lineup!.red.map((x) => x?.name)).toEqual([
+      'Chi Señires',
+      'Patricia Talavera',
+      'Kurt Alvarez',
+      'Elvin R Villarama',
+      'Andre Brillantes',
+    ]);
+    expect(m.lineup!.white[2]).toBeNull();
+
+    // Swap in a substitute for Team 8's chuken, and leave Team 1's jiho empty.
+    const sub = await ok<PlayerDto>('POST', '/api/players', {
+      name: 'Koki Tomokiyo',
+      rank: '2nd Dan',
+    });
+    const ids = (l: typeof m.lineup, side: 'red' | 'white') =>
+      l![side].map((x) => x?.playerId ?? null);
+    const red = ids(m.lineup, 'red');
+    red[1] = null;
+    const white = ids(m.lineup, 'white');
+    white[2] = sub.id;
+    const dup = await api('PUT', `/api/matches/${m.id}/lineup`, {
+      red,
+      white: [...white.slice(0, 4), red[0]],
+    });
+    expect(dup.status).toBe(400);
+    const short = await api('PUT', `/api/matches/${m.id}/lineup`, { red: red.slice(0, 3), white });
+    expect(short.status).toBe(400);
+    const edited = await ok<AdminMatchDto>('PUT', `/api/matches/${m.id}/lineup`, { red, white });
+    expect(edited.lineup!.white[2]).toEqual({
+      playerId: sub.id,
+      name: 'Koki Tomokiyo',
+      rank: '2nd Dan',
+    });
+
+    const op: Client = connect(url, { transports: ['websocket'], reconnection: false });
+    clients.push(op);
+    await op.emitWithAck('court:join', { courtNumber: 1, role: 'operator' });
+    expect(
+      await op.emitWithAck('match:load', { matchId: m.id, clientCmdId: 'load-team-0001' }),
+    ).toMatchObject({ ok: true });
+    const snap = await op.emitWithAck('court:join', { courtNumber: 1, role: 'operator' });
+    const state = snap.ok ? snap.data.current!.state : null;
+    expect(state?.format).toBe('team');
+    expect(state?.bouts).toHaveLength(5);
+    // The match's own encho setting overrides the division's "no encho".
+    expect(state?.rules).toMatchObject({
+      enchoEnabled: true,
+      enchoTimeMs: 60_000,
+      matchTimeMs: 180_000,
+    });
+    expect(state?.lineup?.white[2]?.name).toBe('Koki Tomokiyo');
+    // Team 1's empty jiho is a fusensho for Team 8.
+    expect(state?.bouts[1]?.result).toEqual({
+      winner: 'white',
+      resultType: 'forfeit',
+      reason: 'Fusensho',
+    });
+
+    // Once loaded, the lineup is fixed.
+    const late = await api('PUT', `/api/matches/${m.id}/lineup`, { red, white });
+    expect(late.body).toMatchObject({ ok: false, error: { code: 'MATCH_STARTED' } });
+    expect((await api('DELETE', `/api/teams/${team1!.id}`)).body).toMatchObject({
+      error: { code: 'TEAM_IN_MATCHES' },
+    });
+  });
 });

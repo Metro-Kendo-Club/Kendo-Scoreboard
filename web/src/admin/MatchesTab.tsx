@@ -4,12 +4,14 @@ import {
   type AdminMatchDto,
   type CourtInfo,
   type DivisionDto,
+  type EnchoOverride,
   type PlayerDto,
+  type TeamDto,
 } from '@kendo/shared';
 import { useMemo, useState } from 'react';
 import { MatchEditor } from './MatchEditor.js';
 import { api } from './api.js';
-import { Button, Card, Empty, ErrorText, Field, inputClass, useAction } from './ui.js';
+import { Button, Card, Empty, ErrorText, Field, inputClass, minutesToMs, useAction } from './ui.js';
 
 const STATUS_LABELS: Record<AdminMatchDto['status'], string> = {
   scheduled: 'Waiting',
@@ -21,18 +23,20 @@ const STATUS_LABELS: Record<AdminMatchDto['status'], string> = {
 export function MatchesTab({
   matches,
   players,
+  teams,
   divisions,
   courts,
 }: {
   matches: AdminMatchDto[];
   players: PlayerDto[];
+  teams: TeamDto[];
   divisions: DivisionDto[];
   courts: CourtInfo[];
 }) {
   return (
     <div className="grid gap-4 xl:grid-cols-[minmax(18rem,24rem)_1fr]">
       <Card title="Create match">
-        <CreateMatchForm players={players} divisions={divisions} courts={courts} />
+        <CreateMatchForm players={players} teams={teams} divisions={divisions} courts={courts} />
       </Card>
       <Card title={`Matches (${matches.length})`}>
         {matches.length === 0 ? (
@@ -109,12 +113,16 @@ function MatchRow({ match: m }: { match: AdminMatchDto }) {
   );
 }
 
+type EnchoChoice = 'division' | 'off' | 'on';
+
 function CreateMatchForm({
   players,
+  teams,
   divisions,
   courts,
 }: {
   players: PlayerDto[];
+  teams: TeamDto[];
   divisions: DivisionDto[];
   courts: CourtInfo[];
 }) {
@@ -122,38 +130,62 @@ function CreateMatchForm({
   const [redId, setRedId] = useState('');
   const [whiteId, setWhiteId] = useState('');
   const [courtId, setCourtId] = useState('');
+  const [label, setLabel] = useState('');
+  const [encho, setEncho] = useState<EnchoChoice>('division');
+  const [enchoMinutes, setEnchoMinutes] = useState('1');
   const create = useAction();
 
   // Default to the only division, a common case for small events.
   const onlyDivision = divisions.length === 1 ? divisions[0] : undefined;
   const effectiveDivision = divisionId || (onlyDivision ? String(onlyDivision.id) : '');
+  const division = divisions.find((d) => String(d.id) === effectiveDivision);
+  const team = division?.format === 'team';
   const sorted = useMemo(
     () => [...players].sort((a, b) => a.name.localeCompare(b.name)),
     [players],
   );
+  const options: { id: number; label: string }[] = team
+    ? teams.filter((t) => t.divisionId === division?.id).map((t) => ({ id: t.id, label: t.name }))
+    : sorted.map((p) => ({ id: p.id, label: p.dojo ? `${p.name} — ${p.dojo}` : p.name }));
 
-  if (divisions.length === 0 || players.length < 2) {
-    return (
-      <Empty>
-        {divisions.length === 0 ? 'Add a division first. ' : ''}
-        {players.length < 2 ? 'Add at least two players first.' : ''}
-      </Empty>
-    );
-  }
+  if (divisions.length === 0) return <Empty>Add a division first.</Empty>;
 
-  const label = (p: PlayerDto) => (p.dojo ? `${p.name} — ${p.dojo}` : p.name);
+  const enchoOverride = (): EnchoOverride | null =>
+    encho === 'division'
+      ? null
+      : encho === 'off'
+        ? { enchoEnabled: false, enchoTimeMs: null }
+        : {
+            enchoEnabled: true,
+            enchoTimeMs: enchoMinutes.trim() ? minutesToMs(Number(enchoMinutes)) : null,
+          };
+
+  const choose = (value: string, set: (v: string) => void, other: string) => (
+    <select className={inputClass} value={value} onChange={(e) => set(e.target.value)}>
+      <option value="">{team ? 'Choose team…' : 'Choose player…'}</option>
+      {options.map((o) => (
+        <option key={o.id} value={o.id} disabled={String(o.id) === other}>
+          {o.label}
+        </option>
+      ))}
+    </select>
+  );
 
   return (
     <form
       className="flex flex-col gap-3"
       onSubmit={async (e) => {
         e.preventDefault();
+        const sides = team
+          ? { redTeamId: Number(redId), whiteTeamId: Number(whiteId) }
+          : { redPlayerId: Number(redId), whitePlayerId: Number(whiteId) };
         const ok = await create.run(() =>
           api('POST', '/api/matches', {
             divisionId: Number(effectiveDivision),
-            redPlayerId: Number(redId),
-            whitePlayerId: Number(whiteId),
+            ...sides,
             courtId: courtId ? Number(courtId) : null,
+            label,
+            encho: enchoOverride(),
           }),
         );
         if (ok) {
@@ -166,36 +198,61 @@ function CreateMatchForm({
         <select
           className={inputClass}
           value={effectiveDivision}
-          onChange={(e) => setDivisionId(e.target.value)}
+          onChange={(e) => {
+            setDivisionId(e.target.value);
+            setRedId('');
+            setWhiteId('');
+          }}
         >
           <option value="">Choose…</option>
           {divisions.map((d) => (
             <option key={d.id} value={d.id}>
               {d.name}
+              {d.format === 'team' ? ' (team)' : ''}
             </option>
           ))}
         </select>
       </Field>
-      <Field label="Red (aka)">
-        <select className={inputClass} value={redId} onChange={(e) => setRedId(e.target.value)}>
-          <option value="">Choose player…</option>
-          {sorted.map((p) => (
-            <option key={p.id} value={p.id} disabled={String(p.id) === whiteId}>
-              {label(p)}
-            </option>
-          ))}
-        </select>
+      {division && options.length < 2 && (
+        <Empty>
+          {team
+            ? 'This team division needs at least two teams. Paste the roster on the Teams page.'
+            : 'Add at least two players first.'}
+        </Empty>
+      )}
+      <Field label="Red (aka)">{choose(redId, setRedId, whiteId)}</Field>
+      <Field label="White (shiro)">{choose(whiteId, setWhiteId, redId)}</Field>
+      <Field label="Stage (optional)" hint="Shown on the screens, e.g. Semifinal A or Final">
+        <input
+          className={inputClass}
+          value={label}
+          placeholder="e.g. Elimination pool 1"
+          onChange={(e) => setLabel(e.target.value)}
+        />
       </Field>
-      <Field label="White (shiro)">
-        <select className={inputClass} value={whiteId} onChange={(e) => setWhiteId(e.target.value)}>
-          <option value="">Choose player…</option>
-          {sorted.map((p) => (
-            <option key={p.id} value={p.id} disabled={String(p.id) === redId}>
-              {label(p)}
-            </option>
-          ))}
-        </select>
-      </Field>
+      <div className="grid grid-cols-2 items-start gap-3">
+        <Field label="Encho">
+          <select
+            className={inputClass}
+            value={encho}
+            onChange={(e) => setEncho(e.target.value as EnchoChoice)}
+          >
+            <option value="division">Division rules</option>
+            <option value="off">No encho</option>
+            <option value="on">Encho</option>
+          </select>
+        </Field>
+        {encho === 'on' && (
+          <Field label="Encho minutes" hint="Blank = unlimited">
+            <input
+              className={inputClass}
+              inputMode="decimal"
+              value={enchoMinutes}
+              onChange={(e) => setEnchoMinutes(e.target.value)}
+            />
+          </Field>
+        )}
+      </div>
       <Field label="Court" hint="Added to the end of that court's queue">
         <select className={inputClass} value={courtId} onChange={(e) => setCourtId(e.target.value)}>
           <option value="">Not assigned yet</option>

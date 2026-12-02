@@ -1,5 +1,14 @@
 import { DEFAULT_RULES, type RulesConfig } from '../domain/rules.js';
-import type { BoutResult, MatchFormat, Outcome, Phase, PointKind, Side } from '../domain/types.js';
+import type {
+  BoutResult,
+  Lineup,
+  LineupMember,
+  MatchFormat,
+  Outcome,
+  Phase,
+  PointKind,
+  Side,
+} from '../domain/types.js';
 import { countdownTimer, type TimerState } from '../timer/timer.js';
 
 export interface ScoredPoint {
@@ -28,11 +37,15 @@ export interface BoutState {
   resultSeq?: number | null;
   /** The extra sudden-death bout that settles a level team match. */
   daihyosen?: boolean;
+  /** Daihyosen only: the member each team sent out. */
+  representatives?: Record<Side, LineupMember | null>;
 }
 
 export interface MatchState {
   loaded: boolean;
   format: MatchFormat;
+  /** Team matches: who fights each position. */
+  lineup?: Lineup | null;
   rules: RulesConfig;
   bouts: BoutState[];
   activeBout: number;

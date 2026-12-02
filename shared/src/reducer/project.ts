@@ -32,6 +32,12 @@ function updateBout(state: MatchState, index: number, fn: (b: BoutState) => Bout
   return { ...state, bouts };
 }
 
+/** The first unfinished bout after `after`; otherwise `after` (or the last bout). */
+function nextOpenBout(bouts: readonly BoutState[], after: number): number {
+  const i = bouts.findIndex((b, idx) => idx > after && b.result == null);
+  return i >= 0 ? i : Math.max(0, Math.min(after, bouts.length - 1));
+}
+
 /** Apply one in-effect event. Pure; events are assumed to have passed `decide`. */
 export function applyEvent(state: MatchState, e: MatchEvent): MatchState {
   const next = UNDOABLE_EVENT_TYPES.has(e.type)
@@ -40,16 +46,33 @@ export function applyEvent(state: MatchState, e: MatchEvent): MatchState {
   const bout = (fn: (b: BoutState) => BoutState) => updateBout(next, e.boutIndex, fn);
 
   switch (e.type) {
-    case 'match_loaded':
+    case 'match_loaded': {
       if (next.loaded) return next;
+      const { rules, lineup, boutCount, format } = e.payload;
+      // An empty position is not fought: fusensho to the side that has a player, or
+      // hikiwake when both are empty.
+      const bouts = Array.from({ length: boutCount }, (_, i): BoutState => {
+        const b = newBout(rules);
+        if (!lineup) return b;
+        const red = lineup.red[i] ?? null;
+        const white = lineup.white[i] ?? null;
+        if (red && white) return b;
+        const result: BoutState['result'] =
+          !red && !white
+            ? { winner: null, resultType: 'hikiwake', reason: null }
+            : { winner: red ? 'red' : 'white', resultType: 'forfeit', reason: 'Fusensho' };
+        return { ...b, result };
+      });
       return {
         ...next,
         loaded: true,
-        format: e.payload.format,
-        rules: e.payload.rules,
-        bouts: Array.from({ length: e.payload.boutCount }, () => newBout(e.payload.rules)),
-        activeBout: 0,
+        format,
+        lineup,
+        rules,
+        bouts,
+        activeBout: nextOpenBout(bouts, -1),
       };
+    }
 
     case 'point_scored':
       return bout((b) => ({
@@ -131,19 +154,31 @@ export function applyEvent(state: MatchState, e: MatchEvent): MatchState {
 
     case 'bout_completed': {
       const done = bout((b) => ({ ...b, result: e.payload.result, resultSeq: e.seq }));
-      // The last bout stays active, finished, until the team result is confirmed.
-      return { ...done, activeBout: Math.min(e.boutIndex + 1, done.bouts.length - 1) };
+      // After the last open bout, that bout stays active, finished, until the team
+      // result is confirmed.
+      return { ...done, activeBout: nextOpenBout(done.bouts, e.boutIndex) };
     }
 
-    case 'daihyosen_started':
+    case 'daihyosen_started': {
+      const member = (side: 'red' | 'white') => {
+        const pos = e.payload[side];
+        return pos === null ? null : (next.lineup?.[side][pos] ?? null);
+      };
       return {
         ...next,
         bouts: [
           ...next.bouts,
-          { ...newBout(next.rules), phase: 'encho', timer: countupTimer(), daihyosen: true },
+          {
+            ...newBout(next.rules),
+            phase: 'encho',
+            timer: countupTimer(),
+            daihyosen: true,
+            representatives: { red: member('red'), white: member('white') },
+          },
         ],
         activeBout: next.bouts.length,
       };
+    }
 
     case 'match_completed':
       return { ...next, completed: true, finalOutcome: e.payload.outcome };

@@ -4,6 +4,7 @@ import { rulesConfigSchema, type RulesConfig } from '../domain/rules.js';
 import {
   MATCH_FORMATS,
   TEAM_SIZES,
+  type Lineup,
   type MatchFormat,
   type ResultType,
   type Side,
@@ -100,17 +101,51 @@ export interface TeamDto {
   matchCount: number;
 }
 
+/** Encho settings for one match, overriding its division's (e.g. none in eliminations). */
+export const enchoOverrideSchema = z.object({
+  enchoEnabled: z.boolean(),
+  enchoTimeMs: z
+    .number()
+    .int()
+    .min(10_000)
+    .max(60 * 60_000)
+    .nullable(),
+});
+export type EnchoOverride = z.infer<typeof enchoOverrideSchema>;
+
+/** Players for an individual division, teams for a team division. */
 export const createMatchSchema = z
   .object({
     divisionId: id,
-    redPlayerId: id,
-    whitePlayerId: id,
+    redPlayerId: id.optional(),
+    whitePlayerId: id.optional(),
+    redTeamId: id.optional(),
+    whiteTeamId: id.optional(),
     courtId: id.nullable().default(null),
+    /** Stage label, e.g. "Semifinal A". */
+    label: optionalText(50),
+    encho: enchoOverrideSchema.nullable().default(null),
   })
-  .refine((m) => m.redPlayerId !== m.whitePlayerId, {
-    message: 'A player cannot fight themselves',
-    path: ['whitePlayerId'],
-  });
+  .refine(
+    (m) =>
+      (m.redPlayerId !== undefined && m.whitePlayerId !== undefined) ||
+      (m.redTeamId !== undefined && m.whiteTeamId !== undefined),
+    { message: 'Choose both sides', path: ['whitePlayerId'] },
+  )
+  .refine(
+    (m) =>
+      m.redPlayerId === undefined
+        ? m.redTeamId !== m.whiteTeamId
+        : m.redPlayerId !== m.whitePlayerId,
+    { message: 'A side cannot fight itself', path: ['whitePlayerId'] },
+  );
+
+/** A team match's lineup before it starts: a player id or null (empty) per position. */
+export const setLineupSchema = z.object({
+  red: z.array(id.nullable()).min(1).max(10),
+  white: z.array(id.nullable()).min(1).max(10),
+});
+export type SetLineup = z.input<typeof setLineupSchema>;
 export type CreateMatch = z.input<typeof createMatchSchema>;
 
 export const queueOrderSchema = z.object({ matchIds: z.array(id).max(1000) });
@@ -241,6 +276,10 @@ export interface DivisionDto {
 }
 
 export interface AdminMatchDto extends MatchSummary {
+  /** Team matches: who fights each position. */
+  lineup: Lineup | null;
+  /** Encho settings for this match when they differ from the division's. */
+  encho: EnchoOverride | null;
   divisionId: number | null;
   bracketId: number | null;
   slot: number | null;

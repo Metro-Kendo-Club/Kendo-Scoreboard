@@ -118,6 +118,7 @@ export function registerAdminRoutes(
       matches.adminSetPlayers(idOf(req), input.redEntryId, input.whiteEntryId, input.note),
     );
   });
+  app.put('/api/matches/:id/lineup', async (req) => ok(admin.setLineup(idOf(req), req.body)));
   app.put('/api/matches/:id/result', async (req) => {
     const input = parse(setResultSchema, req.body);
     return unwrap(matches.adminSetResult(idOf(req), input.winner, input.reason));

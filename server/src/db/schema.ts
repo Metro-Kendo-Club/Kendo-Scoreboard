@@ -166,6 +166,12 @@ export const matches = sqliteTable(
     /** Team matches only, in place of the entry ids. */
     redTeamId: integer('red_team_id').references(() => teams.id),
     whiteTeamId: integer('white_team_id').references(() => teams.id),
+    /** Team matches: player ids per position, `{ red: (id|null)[], white: (id|null)[] }`. */
+    lineupJson: text('lineup_json'),
+    /** One-off matches: a stage label such as "Semifinal A", shown on every screen. */
+    label: text('label'),
+    /** Encho settings that override the division's for this match, e.g. per stage. */
+    rulesOverrideJson: text('rules_override_json'),
     /** Where the winner goes. */
     nextMatchId: integer('next_match_id').references((): AnySQLiteColumn => matches.id),
     nextSide: text('next_side', { enum: SIDES }),

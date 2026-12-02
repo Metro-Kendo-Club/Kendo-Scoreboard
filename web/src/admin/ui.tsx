@@ -267,7 +267,7 @@ export function Modal({
       <div
         role="dialog"
         aria-label={title}
-        className="flex w-full max-w-xl flex-col gap-4 rounded-2xl border border-neutral-800 bg-neutral-900 p-5"
+        className="flex w-full max-w-xl flex-col gap-4 rounded-2xl border border-neutral-800 bg-neutral-900 p-5 text-left whitespace-normal"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-4">

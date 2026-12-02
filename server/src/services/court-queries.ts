@@ -1,6 +1,9 @@
 import {
+  enchoOverrideSchema,
   projectMatch,
   roundLabel,
+  type CompetitorInfo,
+  type Lineup,
   type AdminMatchDto,
   type CourtInfo,
   type CourtSnapshot,
@@ -18,6 +21,7 @@ import {
   divisions,
   matches,
   players,
+  teams,
   tournaments,
 } from '../db/schema.js';
 
@@ -50,11 +54,49 @@ const redEntry = alias(divisionEntries, 'red_entry');
 const whiteEntry = alias(divisionEntries, 'white_entry');
 const redPlayer = alias(players, 'red_player');
 const whitePlayer = alias(players, 'white_player');
+const redTeam = alias(teams, 'red_team');
+const whiteTeam = alias(teams, 'white_team');
+
+type LineupIds = { red: (number | null)[]; white: (number | null)[] };
+
+/** A team match's stored lineup with names, or null. */
+function resolveLineups(db: Executor, rows: { lineupJson: string | null }[]) {
+  const parsed = rows.map((r) => (r.lineupJson ? (JSON.parse(r.lineupJson) as LineupIds) : null));
+  const ids = [...new Set(parsed.flatMap((l) => (l ? [...l.red, ...l.white] : [])))].filter(
+    (x): x is number => x !== null,
+  );
+  const byId = new Map(
+    ids.length === 0
+      ? []
+      : db
+          .select({ id: players.id, name: players.name, rank: players.rank })
+          .from(players)
+          .where(inArray(players.id, ids))
+          .all()
+          .map((p) => [p.id, { playerId: p.id, name: p.name, rank: p.rank }] as const),
+  );
+  return parsed.map((l): Lineup | null =>
+    l
+      ? {
+          red: l.red.map((id) => (id === null ? null : (byId.get(id) ?? null))),
+          white: l.white.map((id) => (id === null ? null : (byId.get(id) ?? null))),
+        }
+      : null,
+  );
+}
 
 /** Matches with player, division and court details, in queue order. */
 export function selectMatches(db: Executor, where: SQL | undefined): AdminMatchDto[] {
-  return db
+  const rows = db
     .select({
+      format: matches.format,
+      label: matches.label,
+      lineupJson: matches.lineupJson,
+      rulesOverrideJson: matches.rulesOverrideJson,
+      redTeamId: matches.redTeamId,
+      redTeamName: redTeam.name,
+      whiteTeamId: matches.whiteTeamId,
+      whiteTeamName: whiteTeam.name,
       id: matches.id,
       matchNumber: matches.matchNumber,
       divisionId: matches.divisionId,
@@ -87,10 +129,24 @@ export function selectMatches(db: Executor, where: SQL | undefined): AdminMatchD
     .leftJoin(redPlayer, eq(redPlayer.id, redEntry.playerId))
     .leftJoin(whiteEntry, eq(whiteEntry.id, matches.whiteEntryId))
     .leftJoin(whitePlayer, eq(whitePlayer.id, whiteEntry.playerId))
+    .leftJoin(redTeam, eq(redTeam.id, matches.redTeamId))
+    .leftJoin(whiteTeam, eq(whiteTeam.id, matches.whiteTeamId))
     .where(where)
     .orderBy(sql`${matches.queuePosition} is null`, asc(matches.queuePosition), asc(matches.id))
-    .all()
-    .map((r): AdminMatchDto => ({
+    .all();
+  const lineups = resolveLineups(db, rows);
+  const team = (id: number | null, name: string | null): CompetitorInfo | null =>
+    id !== null && name !== null
+      ? { entryId: id, playerId: null, teamId: id, name, dojo: '' }
+      : null;
+  return rows.map((r, i): AdminMatchDto => {
+    const override = r.rulesOverrideJson
+      ? enchoOverrideSchema.safeParse(JSON.parse(r.rulesOverrideJson))
+      : null;
+    return {
+      format: r.format,
+      lineup: lineups[i] ?? null,
+      encho: override?.success ? override.data : null,
       id: r.id,
       matchNumber: r.matchNumber,
       divisionId: r.divisionId,
@@ -98,9 +154,10 @@ export function selectMatches(db: Executor, where: SQL | undefined): AdminMatchD
       bracketId: r.bracketId,
       round: r.round,
       roundLabel:
-        r.round !== null && r.bracketSize !== null
+        r.label ??
+        (r.round !== null && r.bracketSize !== null
           ? roundLabel(r.round, Math.log2(r.bracketSize))
-          : null,
+          : null),
       slot: r.slot,
       started: (r.status === 'in_progress' || r.status === 'completed') && r.resultType !== 'bye',
       status: r.status,
@@ -111,24 +168,31 @@ export function selectMatches(db: Executor, where: SQL | undefined): AdminMatchD
       resultType: r.resultType,
       completedAt: r.completedAt,
       red:
-        r.redEntryId !== null && r.redName !== null && r.redPlayerId !== null
-          ? {
-              entryId: r.redEntryId,
-              playerId: r.redPlayerId,
-              name: r.redName,
-              dojo: r.redDojo ?? '',
-            }
-          : null,
+        r.format === 'team'
+          ? team(r.redTeamId, r.redTeamName)
+          : r.redEntryId !== null && r.redName !== null && r.redPlayerId !== null
+            ? {
+                entryId: r.redEntryId,
+                playerId: r.redPlayerId,
+                teamId: null,
+                name: r.redName,
+                dojo: r.redDojo ?? '',
+              }
+            : null,
       white:
-        r.whiteEntryId !== null && r.whiteName !== null && r.whitePlayerId !== null
-          ? {
-              entryId: r.whiteEntryId,
-              playerId: r.whitePlayerId,
-              name: r.whiteName,
-              dojo: r.whiteDojo ?? '',
-            }
-          : null,
-    }));
+        r.format === 'team'
+          ? team(r.whiteTeamId, r.whiteTeamName)
+          : r.whiteEntryId !== null && r.whiteName !== null && r.whitePlayerId !== null
+            ? {
+                entryId: r.whiteEntryId,
+                playerId: r.whitePlayerId,
+                teamId: null,
+                name: r.whiteName,
+                dojo: r.whiteDojo ?? '',
+              }
+            : null,
+    };
+  });
 }
 
 /** Screens only need the summary; keep socket payloads small. */
@@ -138,6 +202,7 @@ const toSummary = (m: AdminMatchDto): MatchSummary => ({
   divisionName: m.divisionName,
   round: m.round,
   roundLabel: m.roundLabel,
+  format: m.format,
   status: m.status,
   red: m.red,
   white: m.white,

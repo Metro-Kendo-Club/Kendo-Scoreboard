@@ -3,6 +3,7 @@ import {
   opponentOf,
   type BoutResult,
   type DeclarableResultType,
+  type Lineup,
   type MatchFormat,
   type Outcome,
   type Side,
@@ -33,6 +34,7 @@ export type MatchCommand =
       /** Defaults to an individual match with one bout. */
       format?: MatchFormat;
       boutCount?: number;
+      lineup?: Lineup | null;
     }
   | { type: 'score'; side: Side; technique: Technique }
   | { type: 'hansoku'; side: Side }
@@ -48,7 +50,7 @@ export type MatchCommand =
   /** Team matches: finish the current bout with its result, or as hikiwake (`draw`). */
   | { type: 'completeBout'; draw: boolean }
   /** Team matches level after every bout: add one sudden-death bout. */
-  | { type: 'startDaihyosen' }
+  | { type: 'startDaihyosen'; red?: number | null; white?: number | null }
   | { type: 'completeMatch' }
   | { type: 'adminSetResult'; outcome: Outcome; note: string }
   /** Log a change of competitors; the match row itself is updated by the server. */
@@ -151,7 +153,17 @@ export function decide(state: MatchState, cmd: MatchCommand, now: number): Decid
     const format = cmd.format ?? 'individual';
     const boutCount = format === 'team' ? (cmd.boutCount ?? 0) : 1;
     if (boutCount < 1) return fail('INVALID', 'A team match needs at least one bout');
-    batch.add('match_loaded', { rules: cmd.rules, courtId: cmd.courtId, format, boutCount });
+    const lineup = format === 'team' ? (cmd.lineup ?? null) : null;
+    if (lineup && (lineup.red.length !== boutCount || lineup.white.length !== boutCount)) {
+      return fail('INVALID', 'The lineup must have one entry per position');
+    }
+    batch.add('match_loaded', {
+      rules: cmd.rules,
+      courtId: cmd.courtId,
+      format,
+      boutCount,
+      lineup,
+    });
     return batch.result();
   }
 
@@ -230,8 +242,8 @@ export function decide(state: MatchState, cmd: MatchCommand, now: number): Decid
     case 'undo': {
       const target = state.undoStack.at(-1);
       if (target === undefined) return fail('NOTHING_TO_UNDO', 'Nothing to undo');
-      const previous = state.bouts[state.activeBout - 1];
-      if (previous?.resultSeq === target && bout.started) {
+      const closed = state.bouts.findIndex((b) => b.resultSeq === target);
+      if (closed >= 0 && closed !== state.activeBout && bout.started) {
         return fail(
           'BOUT_STARTED',
           'The next bout has started, so the previous bout can no longer be undone here',
@@ -279,7 +291,17 @@ export function decide(state: MatchState, cmd: MatchCommand, now: number): Decid
       if (!canStartDaihyosen(state)) {
         return fail('INVALID', 'Daihyosen needs every bout finished with the teams level');
       }
-      batch.add('daihyosen_started', {});
+      const red = cmd.red ?? null;
+      const white = cmd.white ?? null;
+      for (const [side, pos] of [
+        ['red', red],
+        ['white', white],
+      ] as const) {
+        if (pos !== null && !state.lineup?.[side][pos]) {
+          return fail('INVALID', 'The representative must be a member of the team');
+        }
+      }
+      batch.add('daihyosen_started', { red, white });
       return batch.result();
     }
 
