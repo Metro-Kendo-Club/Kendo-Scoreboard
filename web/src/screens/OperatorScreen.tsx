@@ -10,6 +10,7 @@ import {
   type OperatorCommandInput,
   type Side,
   type SideView,
+  type TeamView,
 } from '@kendo/shared';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { ConnectionBadge } from '../components/ConnectionBadge.js';
@@ -17,7 +18,7 @@ import type { CourtConnection } from '../realtime/court-connection.js';
 import { useCourt, useServerNow } from '../realtime/hooks.js';
 
 const TECHNIQUE_LABELS = { men: 'Men', kote: 'Kote', do: 'Do', tsuki: 'Tsuki' } as const;
-type Dialog = null | 'complete' | 'declare' | 'setTime';
+type Dialog = null | 'complete' | 'declare' | 'setTime' | 'daihyosen';
 
 export function OperatorScreen({ courtNumber }: { courtNumber: number }) {
   const { view, connection } = useCourt(courtNumber, 'operator');
@@ -97,7 +98,7 @@ export function OperatorScreen({ courtNumber }: { courtNumber: number }) {
 
       {match && dialog === 'complete' && (
         <ConfirmDialog
-          title="Finish this match?"
+          title={match.team ? 'Finish this team match?' : 'Finish this match?'}
           body={match.outcomeText ?? ''}
           confirmLabel="Confirm result"
           disabled={disabled}
@@ -114,6 +115,17 @@ export function OperatorScreen({ courtNumber }: { courtNumber: number }) {
           onCancel={() => setDialog(null)}
           onConfirm={async (side, resultType, reason) => {
             if (await send({ type: 'declareWinner', side, resultType, reason })) setDialog(null);
+          }}
+        />
+      )}
+      {match?.team && dialog === 'daihyosen' && (
+        <DaihyosenDialog
+          view={match}
+          team={match.team}
+          disabled={disabled}
+          onCancel={() => setDialog(null)}
+          onConfirm={async (red, white) => {
+            if (await send({ type: 'startDaihyosen', red, white })) setDialog(null);
           }}
         />
       )}
@@ -141,10 +153,16 @@ interface ScoringProps {
 function Scoring({ view, disabled, send, openDialog }: ScoringProps) {
   return (
     <main className="flex flex-1 flex-col gap-3 p-3">
+      {view.team && <LineupStrip view={view} team={view.team} />}
       <div className="grid flex-1 gap-3 md:grid-cols-[1fr_minmax(16rem,22rem)_1fr]">
         <SideControls side={view.red} view={view} disabled={disabled} send={send} />
         <section className="flex flex-col items-stretch gap-3 rounded-2xl bg-neutral-900 p-3">
-          {view.phase === 'encho' && (
+          {view.team && (
+            <div className="rounded-lg bg-neutral-800 py-1 text-center text-xl font-black">
+              {view.team.current.label}
+            </div>
+          )}
+          {view.phase === 'encho' && !view.team?.current.label.startsWith('Daihyosen') && (
             <div className="rounded-lg bg-amber-400 py-1 text-center text-xl font-black text-black">
               ENCHO
             </div>
@@ -185,9 +203,9 @@ function Scoring({ view, disabled, send, openDialog }: ScoringProps) {
             Set time…
           </SmallButton>
           <div className="mt-auto flex flex-col gap-2">
-            {view.outcomeText && (
+            {(view.team?.boutResultText ?? view.outcomeText) && (
               <p className="rounded-lg bg-amber-400/15 p-2 text-center font-semibold text-amber-300">
-                {view.outcomeText}
+                {view.team?.boutResultText ?? view.outcomeText}
               </p>
             )}
             {view.canStartEncho && (
@@ -196,16 +214,26 @@ function Scoring({ view, disabled, send, openDialog }: ScoringProps) {
                 disabled={disabled}
                 onClick={() => send({ type: 'startEncho' })}
               >
-                Start encho
+                {view.phase === 'encho' ? 'Encho: another set' : 'Start encho'}
               </BigButton>
             )}
-            <BigButton
-              tone="go"
-              disabled={disabled || !view.canComplete}
-              onClick={() => openDialog('complete')}
-            >
-              Finish match…
-            </BigButton>
+            {view.team ? (
+              <TeamActions
+                view={view}
+                team={view.team}
+                disabled={disabled}
+                send={send}
+                openDialog={openDialog}
+              />
+            ) : (
+              <BigButton
+                tone="go"
+                disabled={disabled || !view.canComplete}
+                onClick={() => openDialog('complete')}
+              >
+                Finish match…
+              </BigButton>
+            )}
           </div>
         </section>
         <SideControls side={view.white} view={view} disabled={disabled} send={send} />
@@ -242,6 +270,7 @@ function SideControls({
   send: (cmd: OperatorCommandInput) => Promise<boolean>;
 }) {
   const red = side.side === 'red';
+  const { name, sub } = sideLabel(view, side.side);
   return (
     <section
       className={`flex flex-col gap-3 rounded-2xl p-3 ${red ? 'bg-aka-dark' : 'bg-neutral-200 text-neutral-950'} ${
@@ -252,10 +281,8 @@ function SideControls({
         <p className="text-sm font-bold tracking-widest uppercase opacity-70">
           {red ? 'Red · Aka' : 'White · Shiro'}
         </p>
-        <p className="truncate text-2xl font-bold">
-          {side.competitor?.name ?? sideName(side.side)}
-        </p>
-        {side.competitor?.dojo && <p className="truncate opacity-70">{side.competitor.dojo}</p>}
+        <p className="truncate text-2xl font-bold">{name}</p>
+        {sub && <p className="truncate opacity-70">{sub}</p>}
       </div>
       <div className="flex min-h-14 items-center gap-2" aria-label={`${side.score} points`}>
         {side.points.map((p) => (
@@ -347,6 +374,159 @@ function QueuePanel({
   );
 }
 
+/** Who is fighting on a side: the bout's player for team matches, else the competitor. */
+function sideLabel(view: MatchView, side: Side): { name: string; sub: string | null } {
+  const competitor = view[side].competitor;
+  if (view.team) {
+    return {
+      name: view.team.current[side]?.name ?? '—',
+      sub: competitor?.name ?? sideName(side),
+    };
+  }
+  return { name: competitor?.name ?? sideName(side), sub: competitor?.dojo || null };
+}
+
+/** The team scoresheet in one compact strip: every position, its players and result. */
+function LineupStrip({ view, team }: { view: MatchView; team: TeamView }) {
+  const marks = (row: TeamView['rows'][number], side: Side) =>
+    row.points[side].map((p) => p.symbol).join('') + '▲'.repeat(row.hansoku[side]);
+  return (
+    <section className="flex flex-col gap-2 rounded-2xl bg-neutral-900 p-2">
+      <div className="flex flex-wrap items-center justify-between gap-x-2 px-1 text-lg font-bold">
+        <span className="truncate text-red-400">{view.red.competitor?.name ?? 'Red'}</span>
+        <span className="tabular order-last w-full shrink-0 text-center text-neutral-300 sm:order-none sm:w-auto">
+          Wins {team.tally.red.wins}–{team.tally.white.wins} · Ippon {team.tally.red.ippon}–
+          {team.tally.white.ippon}
+        </span>
+        <span className="truncate text-right">{view.white.competitor?.name ?? 'White'}</span>
+      </div>
+      <ol className="grid auto-cols-fr grid-flow-col gap-1 overflow-x-auto">
+        {team.rows.map((row) => {
+          const w = row.result?.winner;
+          return (
+            <li
+              key={row.index}
+              className={`min-w-20 rounded-lg p-1.5 text-center text-xs sm:text-sm ${
+                row.active ? 'bg-amber-400/20 ring-2 ring-amber-400' : 'bg-neutral-800'
+              }`}
+            >
+              <p className="truncate font-bold tracking-wide uppercase opacity-70">{row.label}</p>
+              <p
+                className={`truncate ${w === 'red' ? 'font-bold text-red-400' : 'text-red-300/80'}`}
+              >
+                {row.red?.name ?? '—'} <span className="font-mono">{marks(row, 'red')}</span>
+              </p>
+              <p
+                className={`truncate ${w === 'white' ? 'font-bold text-white' : 'text-neutral-400'}`}
+              >
+                {row.white?.name ?? '—'} <span className="font-mono">{marks(row, 'white')}</span>
+              </p>
+              <p className="h-5 text-amber-300">{row.endMark ?? (row.encho ? 'E…' : '')}</p>
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
+}
+
+function TeamActions({
+  view,
+  team,
+  disabled,
+  send,
+  openDialog,
+}: {
+  view: MatchView;
+  team: TeamView;
+  disabled: boolean;
+  send: (cmd: OperatorCommandInput) => Promise<boolean>;
+  openDialog: (d: Dialog) => void;
+}) {
+  if (view.canComplete) {
+    return (
+      <BigButton tone="go" disabled={disabled} onClick={() => openDialog('complete')}>
+        Finish team match…
+      </BigButton>
+    );
+  }
+  if (team.canStartDaihyosen) {
+    return (
+      <BigButton tone="warn" disabled={disabled} onClick={() => openDialog('daihyosen')}>
+        Daihyosen…
+      </BigButton>
+    );
+  }
+  return (
+    <>
+      {team.canDrawBout && (
+        <BigButton
+          tone="neutral"
+          disabled={disabled}
+          onClick={() => send({ type: 'completeBout', draw: true })}
+        >
+          Hikiwake (draw)
+        </BigButton>
+      )}
+      <BigButton
+        tone="go"
+        disabled={disabled || !team.canFinishBout}
+        onClick={() => send({ type: 'completeBout', draw: false })}
+      >
+        Finish {team.current.label.toLowerCase()}
+      </BigButton>
+    </>
+  );
+}
+
+function DaihyosenDialog({
+  view,
+  team,
+  disabled,
+  onCancel,
+  onConfirm,
+}: {
+  view: MatchView;
+  team: TeamView;
+  disabled: boolean;
+  onCancel: () => void;
+  onConfirm: (red: number | null, white: number | null) => void;
+}) {
+  const [picked, setPicked] = useState<Record<Side, number | null>>({ red: null, white: null });
+  return (
+    <Modal title="Daihyosen" onCancel={onCancel}>
+      <p className="text-neutral-300">
+        The teams are level. Each team sends one representative; the first point wins, with no time
+        limit.
+      </p>
+      <div className="grid grid-cols-2 gap-3">
+        {(['red', 'white'] as const).map((s) => (
+          <div key={s} className="flex flex-col gap-2">
+            <p className={`font-bold ${s === 'red' ? 'text-red-400' : ''}`}>
+              {view[s].competitor?.name ?? sideName(s)}
+            </p>
+            {team.members[s].map(({ position, member }) => (
+              <Choice
+                key={position}
+                selected={picked[s] === position}
+                onClick={() => setPicked((p) => ({ ...p, [s]: position }))}
+              >
+                {member.name}
+              </Choice>
+            ))}
+          </div>
+        ))}
+      </div>
+      <DialogActions
+        confirmLabel="Start daihyosen"
+        disabled={disabled}
+        onCancel={onCancel}
+        onConfirm={() => onConfirm(picked.red, picked.white)}
+      />
+    </Modal>
+  );
+}
+
 const REASON_PRESETS = ['Hantei (judges decision)', 'Injury', 'Withdrawal', 'No-show'];
 
 function DeclareDialog({
@@ -368,7 +548,7 @@ function DeclareDialog({
       <div className="grid grid-cols-2 gap-3">
         {(['red', 'white'] as const).map((s) => (
           <Choice key={s} selected={side === s} onClick={() => setSide(s)}>
-            {view[s].competitor?.name ?? sideName(s)} ({sideName(s)})
+            {sideLabel(view, s).name} ({sideName(s)})
           </Choice>
         ))}
       </div>

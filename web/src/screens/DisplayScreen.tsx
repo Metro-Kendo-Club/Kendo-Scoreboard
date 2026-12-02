@@ -1,4 +1,11 @@
-import { matchView, nextQueued, type MatchSummary, type SideView } from '@kendo/shared';
+import {
+  matchView,
+  nextQueued,
+  type MatchSummary,
+  type Side,
+  type SideView,
+  type TeamView,
+} from '@kendo/shared';
 import type { ReactNode } from 'react';
 import { DisplayLinkIndicator } from '../components/ConnectionBadge.js';
 import { useCourt, useServerNow } from '../realtime/hooks.js';
@@ -25,6 +32,13 @@ export function DisplayScreen({ courtNumber }: { courtNumber: number }) {
           <p className="text-[4vw] font-bold">Court {courtNumber}</p>
           <p className="text-[2vw] text-neutral-400">Connecting…</p>
         </Centered>
+      ) : match?.team ? (
+        <TeamMatch
+          courtNumber={courtNumber}
+          view={match}
+          team={match.team}
+          next={match.completed ? nextQueued(snapshot) : null}
+        />
       ) : match && !match.completed ? (
         <LiveMatch courtNumber={courtNumber} view={match} />
       ) : match ? (
@@ -114,6 +128,137 @@ function Header({ courtNumber, match }: { courtNumber: number; match: MatchSumma
         {match.roundLabel && ` · ${match.roundLabel}`}
       </span>
     </header>
+  );
+}
+
+/** Team match: the bout on the mat large, with the whole scoresheet below it. */
+function TeamMatch({
+  courtNumber,
+  view,
+  team,
+  next,
+}: {
+  courtNumber: number;
+  view: View;
+  team: TeamView;
+  next: MatchSummary | null;
+}) {
+  const banner = view.completed || view.canComplete ? view.outcomeText : null;
+  return (
+    <>
+      <Header courtNumber={courtNumber} match={view.match} />
+      <div className="grid h-[10vh] grid-cols-[1fr_auto_1fr] items-center bg-neutral-950 text-[min(3.4vw,5.5vh)] font-black">
+        <span className="truncate bg-aka px-[2vw] leading-[10vh]">
+          {view.red.competitor?.name ?? 'Red'}
+        </span>
+        <span className="tabular px-[2vw] text-center leading-none">
+          {team.tally.red.wins}–{team.tally.white.wins}
+          <span className="block text-[min(1.6vw,2.6vh)] font-semibold text-neutral-400">
+            wins · ippon {team.tally.red.ippon}–{team.tally.white.ippon}
+          </span>
+        </span>
+        <span className="truncate bg-shiro px-[2vw] text-right leading-[10vh] text-black">
+          {view.white.competitor?.name ?? 'White'}
+        </span>
+      </div>
+      {!view.completed && (
+        <div className="flex h-[34vh] flex-col">
+          <p className="flex h-[5vh] items-center justify-center bg-neutral-900 text-[min(2.2vw,3.6vh)] font-black tracking-widest uppercase">
+            {team.current.label}
+            {view.phase === 'encho' && team.current.label !== 'Daihyosen' && (
+              <span className="text-amber-400">&nbsp;· Encho</span>
+            )}
+          </p>
+          <div className="grid min-h-0 flex-1 grid-cols-2">
+            <BoutSide side={view.red} name={team.current.red?.name} />
+            <BoutSide side={view.white} name={team.current.white?.name} />
+          </div>
+        </div>
+      )}
+      <ScoreSheet team={team} />
+      {banner && (
+        <footer className="flex h-[12vh] flex-col items-center justify-center bg-neutral-950">
+          <span className="truncate text-[min(3.5vw,6vh)] leading-tight font-black text-amber-400">
+            {banner}
+          </span>
+          {next && <NextLine next={next} />}
+        </footer>
+      )}
+    </>
+  );
+}
+
+function BoutSide({ side, name }: { side: SideView; name: string | undefined }) {
+  const red = side.side === 'red';
+  return (
+    <section
+      className={`flex min-w-0 flex-col items-center justify-center gap-[1.5vh] px-[2vw] ${
+        red ? 'bg-aka-dark text-white' : 'bg-neutral-200 text-black'
+      }`}
+    >
+      <p className="w-full truncate text-center text-[min(4.5vw,7.5vh)] leading-tight font-black">
+        {name ?? '—'}
+      </p>
+      <div className="flex h-[11vh] items-center gap-[1.2vw]">
+        {side.points.map((p) => (
+          <span
+            key={p.seq}
+            className={`flex size-[min(8vw,10vh)] items-center justify-center rounded-full border-[0.5vw] text-[min(5vw,6.5vh)] font-black ${
+              red ? 'border-white' : 'border-black'
+            }`}
+          >
+            {p.symbol}
+          </span>
+        ))}
+        <span className="text-[min(3.5vw,5vh)]">{'▲'.repeat(side.hansoku)}</span>
+      </div>
+    </section>
+  );
+}
+
+/** One row per position, red on the left and white on the right, like the paper sheet. */
+function ScoreSheet({ team }: { team: TeamView }) {
+  const name = (row: TeamView['rows'][number], side: Side) => (
+    <span
+      className={`truncate ${side === 'white' ? 'text-right' : ''} ${
+        row.result?.winner === side ? 'font-black' : 'text-neutral-400'
+      }`}
+    >
+      {row[side]?.name ?? '—'}
+    </span>
+  );
+  const marks = (row: TeamView['rows'][number], side: Side) => (
+    <span className={`font-mono font-bold ${side === 'red' ? 'text-right' : ''}`}>
+      {row.points[side].map((p) => p.symbol).join(' ')}
+      {row.hansoku[side] > 0 && (
+        <span className="mx-[0.5vw] text-amber-300">{'▲'.repeat(row.hansoku[side])}</span>
+      )}
+    </span>
+  );
+  return (
+    <div className="flex min-h-0 flex-1 flex-col justify-center gap-[0.6vh] px-[2vw] py-[1vh] text-[min(2.2vw,3.6vh)]">
+      {team.rows.map((row) => (
+        <div
+          key={row.index}
+          className={`grid grid-cols-[1fr_9vw_11vw_9vw_1fr] items-center gap-[1vw] rounded-[0.5vw] px-[1vw] py-[0.4vh] ${
+            row.active ? 'bg-amber-400/20 ring-2 ring-amber-400' : 'bg-neutral-900'
+          }`}
+        >
+          {name(row, 'red')}
+          {marks(row, 'red')}
+          <span className="text-center leading-tight">
+            <span className="block text-[0.7em] tracking-wider text-neutral-400 uppercase">
+              {row.label}
+            </span>
+            <span className="font-bold text-amber-300">
+              {row.endMark ?? (row.encho ? 'E…' : '')}
+            </span>
+          </span>
+          {marks(row, 'white')}
+          {name(row, 'white')}
+        </div>
+      ))}
+    </div>
   );
 }
 
