@@ -1,16 +1,20 @@
 import {
   bracketSize,
+  layoutKnockout,
   type AdminMatchDto,
   type BracketDto,
   type DivisionDto,
   type EntryDto,
+  type KnockoutLayout,
   type PlayerDto,
   type SeedingMode,
+  type TeamDto,
 } from '@kendo/shared';
 import { useEffect, useMemo, useState } from 'react';
 import { api } from './api.js';
 import { MatchEditor } from './MatchEditor.js';
 import { ReportButtons } from './ReportButtons.js';
+import { PoolTable } from './TeamsTab.js';
 import {
   Button,
   Card,
@@ -26,10 +30,14 @@ import {
 export function BracketsTab({
   divisions,
   players,
+  teams,
+  matches,
   version,
 }: {
   divisions: DivisionDto[];
   players: PlayerDto[];
+  teams: TeamDto[];
+  matches: AdminMatchDto[];
   version: number;
 }) {
   const [divisionId, setDivisionId] = useState<number | null>(null);
@@ -57,7 +65,14 @@ export function BracketsTab({
         </div>
         <ReportButtons divisionId={selected.id} />
       </div>
-      <DivisionBracket key={selected.id} division={selected} players={players} version={version} />
+      <DivisionBracket
+        key={selected.id}
+        division={selected}
+        players={players}
+        teams={teams}
+        handMade={matches.filter((m) => m.divisionId === selected.id && m.bracketId === null)}
+        version={version}
+      />
     </div>
   );
 }
@@ -65,10 +80,15 @@ export function BracketsTab({
 function DivisionBracket({
   division,
   players,
+  teams,
+  handMade,
   version,
 }: {
   division: DivisionDto;
   players: PlayerDto[];
+  teams: TeamDto[];
+  /** Matches made on the Matches or Teams page rather than by generating a bracket. */
+  handMade: AdminMatchDto[];
   version: number;
 }) {
   const [entries, setEntries] = useState<EntryDto[]>([]);
@@ -95,8 +115,29 @@ function DivisionBracket({
 
   // Keep an open editor pointed at fresh data.
   const editingFresh = editing
-    ? (bracket?.rounds.flatMap((r) => r.matches).find((m) => m.id === editing.id) ?? editing)
+    ? ([...(bracket?.rounds.flatMap((r) => r.matches) ?? []), ...handMade].find(
+        (m) => m.id === editing.id,
+      ) ?? editing)
     : null;
+  const editor = editingFresh && (
+    <MatchEditor match={editingFresh} onClose={() => setEditing(null)} />
+  );
+
+  // Team divisions have no entrants or generated bracket: their matches are made by hand.
+  if (division.format === 'team') {
+    return (
+      <div className="flex flex-col gap-4">
+        <HandMadeMatches
+          title="Bracket"
+          matches={handMade}
+          teams={teams}
+          empty="No matches yet. Create team matches on the Matches page, or pools on the Teams page, and they show here."
+          onSelect={setEditing}
+        />
+        {editor}
+      </div>
+    );
+  }
 
   return (
     <div className="grid gap-4 xl:grid-cols-[minmax(18rem,24rem)_1fr]">
@@ -107,36 +148,120 @@ function DivisionBracket({
         locked={bracket !== null}
         mode={mode}
       />
-      <Card
-        title={bracket ? `Bracket · ${bracket.size} places` : 'Bracket'}
-        actions={
-          <BracketActions
-            division={division}
-            bracket={bracket}
-            entryCount={entries.length}
-            mode={mode}
-            onModeChange={setChosenMode}
-          />
-        }
-      >
-        <ErrorText error={load.error} />
-        {bracket?.entriesChanged && (
-          <p className="mb-3 rounded-lg bg-amber-500/15 p-2 text-sm text-amber-200">
-            Entrants have changed since this bracket was made.
-            {bracket.started
-              ? ' Play has started, so it cannot be redrawn.'
-              : ' Regenerate it to include them.'}
-          </p>
-        )}
-        {bracket ? (
-          <BracketView bracket={bracket} onSelect={setEditing} />
-        ) : (
-          <Empty>
-            No bracket yet. Add at least two entrants, choose how to draw it, then generate it.
-          </Empty>
-        )}
-      </Card>
-      {editingFresh && <MatchEditor match={editingFresh} onClose={() => setEditing(null)} />}
+      <div className="flex min-w-0 flex-col gap-4">
+        <Card
+          title={bracket ? `Bracket · ${bracket.size} places` : 'Bracket'}
+          actions={
+            <BracketActions
+              division={division}
+              bracket={bracket}
+              entryCount={entries.length}
+              mode={mode}
+              onModeChange={setChosenMode}
+            />
+          }
+        >
+          <ErrorText error={load.error} />
+          {bracket?.entriesChanged && (
+            <p className="mb-3 rounded-lg bg-amber-500/15 p-2 text-sm text-amber-200">
+              Entrants have changed since this bracket was made.
+              {bracket.started
+                ? ' Play has started, so it cannot be redrawn.'
+                : ' Regenerate it to include them.'}
+            </p>
+          )}
+          {bracket ? (
+            <BracketView bracket={bracket} onSelect={setEditing} />
+          ) : (
+            <Empty>
+              No bracket yet. Add at least two entrants, choose how to draw it, then generate it.
+            </Empty>
+          )}
+        </Card>
+        <HandMadeMatches
+          title="Matches made on the Matches page"
+          matches={handMade}
+          teams={teams}
+          onSelect={setEditing}
+        />
+      </div>
+      {editor}
+    </div>
+  );
+}
+
+/**
+ * Matches made by hand, drawn as a bracket when their results show who goes on to which
+ * match, and pools with their tables.
+ */
+function HandMadeMatches({
+  title,
+  matches,
+  teams,
+  empty,
+  onSelect,
+}: {
+  title: string;
+  matches: AdminMatchDto[];
+  teams: TeamDto[];
+  empty?: string;
+  onSelect: (m: AdminMatchDto) => void;
+}) {
+  const knockout = useMemo(() => matches.filter((m) => m.pool === null), [matches]);
+  const layout = useMemo(() => layoutKnockout(knockout), [knockout]);
+  const pools = useMemo(() => {
+    const byName = new Map<string, AdminMatchDto[]>();
+    for (const m of matches) {
+      if (m.pool !== null) byName.set(m.pool, [...(byName.get(m.pool) ?? []), m]);
+    }
+    return [...byName];
+  }, [matches]);
+
+  if (matches.length === 0) return empty ? <Empty>{empty}</Empty> : null;
+  return (
+    <>
+      {knockout.length > 0 && (
+        <Card
+          title={title}
+          subtitle={
+            layout
+              ? 'Worked out from results: a match leads to the next match its winner fights in. Create the next match on the Matches page once a winner is known.'
+              : 'These matches are not a knockout (someone fights again after losing or a draw), so they are listed in order.'
+          }
+        >
+          {layout ? (
+            <KnockoutView layout={layout} onSelect={onSelect} />
+          ) : (
+            <MatchGrid matches={knockout} onSelect={onSelect} />
+          )}
+        </Card>
+      )}
+      {pools.map(([name, ms]) => (
+        <Card key={name} title={name}>
+          <div className="flex flex-col gap-4">
+            <PoolTable name="Standings" teams={teams} matches={ms} />
+            <MatchGrid matches={ms} onSelect={onSelect} />
+          </div>
+        </Card>
+      ))}
+    </>
+  );
+}
+
+function MatchGrid({
+  matches,
+  onSelect,
+}: {
+  matches: AdminMatchDto[];
+  onSelect: (m: AdminMatchDto) => void;
+}) {
+  return (
+    <div className="grid gap-2 sm:grid-cols-2 2xl:grid-cols-3">
+      {[...matches]
+        .sort((a, b) => (a.matchNumber ?? 0) - (b.matchNumber ?? 0))
+        .map((m) => (
+          <BracketMatch key={m.id} match={m} onSelect={onSelect} />
+        ))}
     </div>
   );
 }
@@ -396,17 +521,34 @@ export function BracketView({
   bracket: BracketDto;
   onSelect: (m: AdminMatchDto) => void;
 }) {
-  const firstRound = bracket.rounds[0]?.matches.length ?? 1;
+  const layout: KnockoutLayout<AdminMatchDto> = {
+    rounds: bracket.rounds.map((r) => ({
+      round: r.round,
+      label: r.label,
+      cells: r.matches.map((m) => ({ slot: m.slot ?? 0, match: m, feeders: [null, null] })),
+    })),
+  };
+  return <KnockoutView layout={layout} onSelect={onSelect} />;
+}
+
+function KnockoutView({
+  layout,
+  onSelect,
+}: {
+  layout: KnockoutLayout<AdminMatchDto>;
+  onSelect: (m: AdminMatchDto) => void;
+}) {
+  const firstRound = 2 ** (layout.rounds.length - 1);
   return (
     <div className="overflow-x-auto pb-2">
       <div
         className="grid gap-x-4"
         style={{
-          gridTemplateColumns: `repeat(${bracket.rounds.length}, minmax(13rem, 1fr))`,
+          gridTemplateColumns: `repeat(${layout.rounds.length}, minmax(13rem, 1fr))`,
           gridTemplateRows: `auto repeat(${firstRound}, minmax(4.5rem, auto))`,
         }}
       >
-        {bracket.rounds.map((r, col) => (
+        {layout.rounds.map((r, col) => (
           <h3
             key={r.round}
             className="pb-2 text-sm font-semibold text-neutral-400"
@@ -415,19 +557,47 @@ export function BracketView({
             {r.label}
           </h3>
         ))}
-        {bracket.rounds.map((r, col) => {
+        {layout.rounds.map((r, col) => {
           const span = 2 ** col;
-          return r.matches.map((m) => (
+          return r.cells.map((c) => (
             <div
-              key={m.id}
+              key={c.match?.id ?? `${r.round}:${c.slot}`}
               className="flex items-center py-1"
-              style={{ gridColumn: col + 1, gridRow: `${2 + (m.slot ?? 0) * span} / span ${span}` }}
+              style={{ gridColumn: col + 1, gridRow: `${2 + c.slot * span} / span ${span}` }}
             >
-              <BracketMatch match={m} onSelect={onSelect} />
+              {c.match ? (
+                <BracketMatch match={c.match} onSelect={onSelect} />
+              ) : (
+                <NotCreated feeders={c.feeders} />
+              )}
             </div>
           ));
         })}
       </div>
+    </div>
+  );
+}
+
+/** A place in a hand-made bracket whose match has not been created yet. */
+function NotCreated({ feeders }: { feeders: [AdminMatchDto | null, AdminMatchDto | null] }) {
+  const line = (f: AdminMatchDto | null) => {
+    const winner = f?.status === 'completed' && f.winnerSide ? f[f.winnerSide] : null;
+    return (
+      <div className="flex items-center gap-2 px-2 py-1">
+        <span className="size-2 rounded-full bg-neutral-700" />
+        <span className={`flex-1 truncate ${winner ? '' : 'text-neutral-500'}`}>
+          {winner?.name ?? (f?.matchNumber != null ? `Winner of #${f.matchNumber}` : 'TBD')}
+        </span>
+      </div>
+    );
+  };
+  return (
+    <div className="w-full rounded-lg border border-dashed border-neutral-700 text-sm">
+      <div className="border-b border-neutral-800 px-2 py-0.5 text-xs text-neutral-500">
+        Not created yet
+      </div>
+      {line(feeders[0])}
+      {line(feeders[1])}
     </div>
   );
 }
@@ -478,8 +648,11 @@ function BracketMatch({
       }`}
     >
       <div className="flex justify-between border-b border-neutral-800 px-2 py-0.5 text-xs text-neutral-400">
-        <span>{m.matchNumber !== null ? `#${m.matchNumber}` : ''}</span>
-        <span>{status}</span>
+        <span className="truncate">
+          {m.matchNumber !== null ? `#${m.matchNumber}` : ''}
+          {m.bracketId === null && m.roundLabel ? ` · ${m.roundLabel}` : ''}
+        </span>
+        <span className="shrink-0 pl-2">{status}</span>
       </div>
       {line('red')}
       {line('white')}

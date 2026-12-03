@@ -149,7 +149,7 @@ function Pools({
   );
 }
 
-function PoolTable({
+export function PoolTable({
   name,
   teams,
   matches,

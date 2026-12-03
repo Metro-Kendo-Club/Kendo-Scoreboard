@@ -263,7 +263,13 @@ function Admin() {
                   matches={data.matches}
                 />
               ) : tab === 'brackets' ? (
-                <BracketsTab divisions={data.divisions} players={data.players} version={version} />
+                <BracketsTab
+                  divisions={data.divisions}
+                  players={data.players}
+                  teams={data.teams}
+                  matches={data.matches}
+                  version={version}
+                />
               ) : tab === 'matches' ? (
                 <MatchesTab
                   matches={data.matches}
