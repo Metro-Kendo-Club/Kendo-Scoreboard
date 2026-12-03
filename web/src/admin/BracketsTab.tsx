@@ -1,4 +1,5 @@
 import {
+  courtLetter,
   bracketSize,
   layoutKnockout,
   type AdminMatchDto,
@@ -644,9 +645,9 @@ function BracketMatch({
     : m.status === 'completed'
       ? 'Done'
       : m.status === 'in_progress'
-        ? `On court ${m.courtNumber ?? ''}`
+        ? `On court ${m.courtNumber !== null ? courtLetter(m.courtNumber) : ''}`
         : m.courtNumber !== null
-          ? `Court ${m.courtNumber}`
+          ? `Court ${courtLetter(m.courtNumber)}`
           : 'No court';
 
   return (

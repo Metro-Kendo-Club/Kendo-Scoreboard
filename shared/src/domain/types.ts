@@ -4,6 +4,9 @@ export type Side = (typeof SIDES)[number];
 
 export const opponentOf = (side: Side): Side => (side === 'red' ? 'white' : 'red');
 
+/** Courts are numbered 1, 2, 3… and shown as letters A, B, C…, e.g. "Court A". */
+export const courtLetter = (n: number): string => String.fromCharCode(64 + n);
+
 export const TECHNIQUES = ['men', 'kote', 'do', 'tsuki'] as const;
 export type Technique = (typeof TECHNIQUES)[number];
 

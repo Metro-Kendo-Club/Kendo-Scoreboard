@@ -1,4 +1,5 @@
 import {
+  courtLetter,
   poolStandings,
   positionLabel,
   teamPositions,
@@ -266,7 +267,7 @@ function CreatePool({
           <option value="">Not assigned yet</option>
           {courts.map((c) => (
             <option key={c.id} value={c.id}>
-              Court {c.number}
+              Court {courtLetter(c.number)}
               {c.name ? ` · ${c.name}` : ''}
             </option>
           ))}

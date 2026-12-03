@@ -1,4 +1,4 @@
-import { MAX_COURTS, type TournamentDto } from '@kendo/shared';
+import { MAX_COURTS, type TournamentDto, courtLetter } from '@kendo/shared';
 import { useState } from 'react';
 import { api } from './api.js';
 import { Button, Card, ErrorText, Field, inputClass, useAction } from './ui.js';
@@ -100,7 +100,7 @@ export function SetupTab({ tournament }: { tournament: TournamentDto }) {
         <ul className="grid gap-2 sm:grid-cols-2">
           {tournament.courts.map((c) => (
             <li key={c.id} className="flex items-center gap-2 rounded-lg bg-neutral-800 p-2">
-              <span className="flex-1 font-semibold">Court {c.number}</span>
+              <span className="flex-1 font-semibold">Court {courtLetter(c.number)}</span>
               <a
                 className="text-emerald-400 underline"
                 href={`/court/${c.number}/operator`}

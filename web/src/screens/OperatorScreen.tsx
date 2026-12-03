@@ -1,4 +1,5 @@
 import {
+  courtLetter,
   TECHNIQUES,
   formatClock,
   matchView,
@@ -59,7 +60,7 @@ export function OperatorScreen({ courtNumber }: { courtNumber: number }) {
     <div className="flex min-h-full flex-col bg-neutral-950 text-neutral-50">
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-800 px-4 py-3">
         <div className="flex items-baseline gap-4">
-          <h1 className="text-2xl font-bold">Court {courtNumber}</h1>
+          <h1 className="text-2xl font-bold">Court {courtLetter(courtNumber)}</h1>
           {match && (
             <span className="text-lg text-neutral-400">
               {match.match.matchNumber !== null && `Match ${match.match.matchNumber}`}

@@ -1,4 +1,5 @@
 import {
+  courtLetter,
   RESULT_LABELS,
   sideName,
   type AdminMatchDto,
@@ -88,7 +89,7 @@ function MatchRow({ match: m }: { match: AdminMatchDto }) {
       </td>
       <td className="pr-2 text-red-400">{sideText(m, 'red')}</td>
       <td className="pr-2">{sideText(m, 'white')}</td>
-      <td className="pr-2">{m.courtNumber ?? '—'}</td>
+      <td className="pr-2">{m.courtNumber !== null ? courtLetter(m.courtNumber) : '—'}</td>
       <td className="pr-2 text-sm">
         {m.status === 'completed' && m.winnerSide && m.resultType
           ? `${winner?.name ?? sideName(m.winnerSide)} won · ${RESULT_LABELS[m.resultType]}`
@@ -318,7 +319,7 @@ function CreateMatchForm({
           <option value="">Not assigned yet</option>
           {courts.map((c) => (
             <option key={c.id} value={c.id}>
-              Court {c.number}
+              Court {courtLetter(c.number)}
             </option>
           ))}
         </select>

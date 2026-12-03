@@ -73,7 +73,7 @@ describe('historyCsv', () => {
       '7',
       "Men's Open",
       'Semi-final',
-      '2',
+      'B',
       'Tanaka, Kenji',
       'Metro Ken',
       'José "Pepe" Cruz',

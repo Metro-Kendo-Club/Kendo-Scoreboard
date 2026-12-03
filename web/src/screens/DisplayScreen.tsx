@@ -1,4 +1,5 @@
 import {
+  courtLetter,
   matchView,
   nextQueued,
   type MatchSummary,
@@ -24,12 +25,12 @@ export function DisplayScreen({ courtNumber }: { courtNumber: number }) {
     >
       {view.fatalError ? (
         <Centered>
-          <p className="text-[4vw] font-bold">Court {courtNumber}</p>
+          <p className="text-[4vw] font-bold">Court {courtLetter(courtNumber)}</p>
           <p className="text-[2vw] text-amber-300">{view.fatalError}</p>
         </Centered>
       ) : !snapshot ? (
         <Centered>
-          <p className="text-[4vw] font-bold">Court {courtNumber}</p>
+          <p className="text-[4vw] font-bold">Court {courtLetter(courtNumber)}</p>
           <p className="text-[2vw] text-neutral-400">Connecting…</p>
         </Centered>
       ) : match?.team ? (
@@ -108,7 +109,7 @@ function Idle({ courtNumber, next }: { courtNumber: number; next: MatchSummary |
   return (
     <Centered>
       <p className="text-[3vw] tracking-[0.3em] text-neutral-400 uppercase">Court</p>
-      <p className="text-[25vh] leading-none font-black">{courtNumber}</p>
+      <p className="text-[25vh] leading-none font-black">{courtLetter(courtNumber)}</p>
       {next ? (
         <NextLine next={next} />
       ) : (
@@ -121,7 +122,7 @@ function Idle({ courtNumber, next }: { courtNumber: number; next: MatchSummary |
 function Header({ courtNumber, match }: { courtNumber: number; match: MatchSummary }) {
   return (
     <header className="flex h-[9vh] items-center justify-between bg-neutral-900 px-[2vw] text-[3vh]">
-      <span className="font-bold tracking-widest uppercase">Court {courtNumber}</span>
+      <span className="font-bold tracking-widest uppercase">Court {courtLetter(courtNumber)}</span>
       <span className="text-neutral-300">
         {match.matchNumber !== null && `Match ${match.matchNumber}`}
         {match.divisionName && ` · ${match.divisionName}`}

@@ -1,4 +1,5 @@
 import {
+  courtLetter,
   RESULT_LABELS,
   formatScore,
   sideName,
@@ -51,7 +52,7 @@ export function MatchLogDialog({
           <p className="text-neutral-400">
             {m.divisionName}
             {m.roundLabel && ` · ${m.roundLabel}`}
-            {m.courtNumber !== null && ` · Court ${m.courtNumber}`}
+            {m.courtNumber !== null && ` · Court ${courtLetter(m.courtNumber)}`}
           </p>
           <p className="text-lg">
             <span className="font-semibold text-red-400">{m.red?.name ?? 'TBD'}</span>

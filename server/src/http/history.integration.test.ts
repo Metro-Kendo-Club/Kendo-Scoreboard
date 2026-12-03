@@ -116,7 +116,7 @@ describe('history', () => {
     const { sf } = await playedBracket();
     const log = await ok<MatchLogDto>('GET', `/api/matches/${sf.id}/log`);
     expect(log.events.map((e) => [e.text, e.undone])).toEqual([
-      ['Match loaded on court 1 (5:00, first to 2)', false],
+      ['Match loaded on court A (5:00, first to 2)', false],
       ['Red (Ana) scored men', false],
       ['Hansoku to White (Dina)', true],
       ['Undo: hansoku to White (Dina)', false],

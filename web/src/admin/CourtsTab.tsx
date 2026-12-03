@@ -1,4 +1,5 @@
 import {
+  courtLetter,
   moveInOrder,
   type AdminMatchDto,
   type CompetitorInfo,
@@ -121,10 +122,10 @@ function CourtCard({ entry, courts }: { entry: CourtBoardDto; courts: CourtInfo[
       {/* Header */}
       <div className="flex flex-wrap items-center gap-3 border-b border-neutral-800 px-5 py-4">
         <span className="flex size-11 items-center justify-center rounded-xl bg-neutral-800 text-xl font-bold text-white ring-1 ring-neutral-700">
-          {n}
+          {courtLetter(n)}
         </span>
         <div className="min-w-0 flex-1">
-          <h2 className="font-semibold text-white">Court {n}</h2>
+          <h2 className="font-semibold text-white">Court {courtLetter(n)}</h2>
           <Badge tone={status.tone} pulse={status.pulse ?? false}>
             {status.label}
           </Badge>
@@ -300,7 +301,7 @@ function MoveSelect({
           .filter((c) => c.id !== currentCourtId)
           .map((c) => (
             <option key={c.id} value={c.id}>
-              Court {c.number}
+              Court {courtLetter(c.number)}
             </option>
           ))}
         {currentCourtId !== null && <option value="none">Take off this court</option>}

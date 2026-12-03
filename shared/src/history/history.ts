@@ -1,4 +1,4 @@
-import { SIDES, teamPositions, type Side } from '../domain/types.js';
+import { SIDES, courtLetter, teamPositions, type Side } from '../domain/types.js';
 import type { MatchEvent } from '../events/events.js';
 import { POINT_SYMBOLS, RESULT_LABELS, formatClock } from '../realtime/labels.js';
 import type { AdminMatchDto } from '../api/admin.js';
@@ -71,7 +71,7 @@ function describeOne(e: MatchEvent, ctx: EventContext, bySeq: Map<number, MatchE
     case 'match_loaded': {
       const n = e.payload.courtId !== null ? ctx.courtNumber?.(e.payload.courtId) : null;
       const bouts = e.payload.format === 'team' ? `, ${e.payload.boutCount} bouts` : '';
-      return `Match loaded${n ? ` on court ${n}` : ''} (${formatClock(e.payload.rules.matchTimeMs)}, first to ${e.payload.rules.pointsToWin}${bouts})`;
+      return `Match loaded${n ? ` on court ${courtLetter(n)}` : ''} (${formatClock(e.payload.rules.matchTimeMs)}, first to ${e.payload.rules.pointsToWin}${bouts})`;
     }
     case 'match_unloaded':
       return `${e.payload.by === 'admin' ? 'Admin' : 'Operator'} returned the match to the queue; its scores were cleared (${e.payload.note})`;

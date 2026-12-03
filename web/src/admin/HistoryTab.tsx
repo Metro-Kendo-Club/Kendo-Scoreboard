@@ -1,4 +1,10 @@
-import { formatScore, historyCsv, type DivisionDto, type MatchHistoryDto } from '@kendo/shared';
+import {
+  courtLetter,
+  formatScore,
+  historyCsv,
+  type DivisionDto,
+  type MatchHistoryDto,
+} from '@kendo/shared';
 import { useEffect, useMemo, useState } from 'react';
 import { api } from './api.js';
 import { downloadText, safeFileName } from './download.js';
@@ -169,7 +175,9 @@ export function HistoryTab({
                   <td className="pr-2">{playerButton(m.white, false)}</td>
                   <td className="pr-2">{resultText(m)}</td>
                   <td className="pr-2 font-mono whitespace-nowrap">{formatScore(m.score)}</td>
-                  <td className="pr-2">{m.courtNumber ?? '—'}</td>
+                  <td className="pr-2">
+                    {m.courtNumber !== null ? courtLetter(m.courtNumber) : '—'}
+                  </td>
                   <td className="pr-2 font-mono">
                     {m.completedAt !== null ? timeOfDay(m.completedAt) : ''}
                   </td>

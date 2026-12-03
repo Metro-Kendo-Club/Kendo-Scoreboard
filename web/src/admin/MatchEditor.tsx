@@ -1,4 +1,5 @@
 import {
+  courtLetter,
   RESULT_LABELS,
   positionLabel,
   sideName,
@@ -24,7 +25,7 @@ export function MatchEditor({ match, onClose }: { match: AdminMatchDto; onClose:
     <Modal title={title} onClose={onClose}>
       <p className="text-sm text-neutral-400">
         {match.divisionName}
-        {match.courtNumber !== null && ` · Court ${match.courtNumber}`}
+        {match.courtNumber !== null && ` · Court ${courtLetter(match.courtNumber)}`}
         {match.status === 'completed' && match.winnerSide && match.resultType && (
           <>
             {' '}

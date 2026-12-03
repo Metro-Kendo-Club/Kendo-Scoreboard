@@ -1,3 +1,4 @@
+import { courtLetter } from '../domain/types.js';
 import { RESULT_LABELS } from '../realtime/labels.js';
 import type { MatchHistoryDto } from './history.js';
 
@@ -58,7 +59,7 @@ export function historyCsv(matches: readonly MatchHistoryDto[]): string {
       m.matchNumber,
       m.divisionName,
       m.roundLabel,
-      m.courtNumber,
+      m.courtNumber !== null ? courtLetter(m.courtNumber) : null,
       m.red?.name,
       m.red?.dojo,
       m.white?.name,

@@ -52,7 +52,7 @@ describe('describeEvents', () => {
 
     const lines = describeEvents(h.events, ctx);
     expect(lines.map((l) => [l.text, l.undone, l.derived])).toEqual([
-      ['Match loaded on court 3 (5:00, first to 2)', false, false],
+      ['Match loaded on court C (5:00, first to 2)', false, false],
       ['Timer started', false, false],
       ['Timer stopped', false, false],
       ['Red (Kenji) scored men', false, false],
