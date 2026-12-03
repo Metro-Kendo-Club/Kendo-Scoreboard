@@ -127,8 +127,11 @@ Use this when the devices can't all join one network, for example when court sta
 **If the internet drops:**
 
 - Devices on the hotspot keep working through the local address the server prints, `http://<laptop-ip>:3000`.
-- Phones can join the hotspot's Wi-Fi and use that address too.
-- If that fails as well, score on paper scoresheets and enter the results in the admin afterwards.
+- Phones can join the hotspot's Wi-Fi and use that address too. They must be on the Wi-Fi, not mobile data. This works with no internet at all, so it's also a full setup on its own.
+- If Windows asks whether to let Node.js through the firewall, choose **Allow**, including on private networks, or other devices can't connect.
+- Some hotspots block devices from reaching each other ("client isolation" or "AP isolation"). Check that a phone can open the address the night before, and turn that setting off if it can't.
+- The laptop's address can change when it reconnects to the hotspot. Restart the server to see the current address, and share it again.
+- If the local address fails as well, score on paper scoresheets and enter the results in the admin afterwards.
 
 Quick Tunnels have no uptime guarantee, which is why the local address and paper are the fallbacks.
 
