@@ -100,6 +100,34 @@ DEMO=1 npm start
 - **If the laptop restarts,** start the server again. Scores, queues and running timers resume where they were.
 - **Back up the database** by copying the `data` folder (see below) between sessions or at the end of the day.
 
+## Event day setup
+
+Use this when the devices can't all join one network, for example when court staff score from phones on mobile data. A free [Cloudflare Quick Tunnel](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/) gives the server laptop a public `https://` link. It needs no Cloudflare account or domain, and the app needs no changes. Run through the rehearsal checklist in [MKC-185](https://linear.app/chiawase/issue/MKC-185/reach-the-scoreboard-over-mobile-data-via-a-cloudflare-quick-tunnel) the day before.
+
+1. **Get the server laptop online** with a phone hotspot or pocket Wi-Fi. Other laptops can join the same hotspot.
+2. **Install `cloudflared` once**, while you have internet (the day before is best):
+   ```powershell
+   winget install --id Cloudflare.cloudflared
+   ```
+   On macOS: `brew install cloudflared`.
+3. **Start the server** with `npm start`.
+4. **In a second window, start the tunnel**, and leave the window open all day:
+   ```bash
+   cloudflared tunnel --url http://localhost:3000
+   ```
+   It prints a link like `https://some-random-words.trycloudflare.com`.
+5. **Share the link** in the volunteers' group chat, with the screen paths added: `<link>/court/1/operator`, `<link>/court/1/display`, `<link>/admin`, and so on for each court. Anyone with the link can open those pages, so share it only with volunteers and set an `ADMIN_PIN`.
+
+**If the tunnel restarts,** it gets a **new link** and the old one stops working (error 530). Copy the new link from the `cloudflared` window and post it in the chat again. Scores aren't affected, because everything is saved on the server laptop.
+
+**If the internet drops:**
+
+- Devices on the hotspot keep working through the local address the server prints, `http://<laptop-ip>:3000`.
+- Phones can join the hotspot's Wi-Fi and use that address too.
+- If that fails as well, score on paper scoresheets and enter the results in the admin afterwards.
+
+Quick Tunnels have no uptime guarantee, which is why the local address and paper are the fallbacks.
+
 ## Settings
 
 Settings are environment variables, set before `npm start`. For example, in PowerShell: `$env:ADMIN_PIN="2468"; npm start`.
