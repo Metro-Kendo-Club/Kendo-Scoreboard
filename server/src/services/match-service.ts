@@ -4,6 +4,7 @@ import {
   decide,
   enchoOverrideSchema,
   msUntilExpiry,
+  opponentOf,
   projectMatch,
   rulesConfigSchema,
   type Ack,
@@ -28,7 +29,7 @@ import {
   teams,
 } from '../db/schema.js';
 import { matchState, selectMatches } from './court-queries.js';
-import { advanceWinner, hasStarted } from './advance.js';
+import { advanceWinner, hasStarted, sideOf } from './advance.js';
 import { normalizeQueue } from './queue.js';
 
 export interface MatchServiceOptions {
@@ -204,27 +205,17 @@ export class MatchService {
     const m = this.db.select().from(matches).where(eq(matches.id, matchId)).get();
     if (!m) return err('MATCH_NOT_FOUND', 'Match not found');
     if (m.resultType === 'bye') return err('WRONG_MATCH', 'A bye has no result to change');
-    const entry =
-      m.format === 'team'
-        ? winner === 'red'
-          ? m.redTeamId
-          : m.whiteTeamId
-        : winner === 'red'
-          ? m.redEntryId
-          : m.whiteEntryId;
+    const entry = sideOf(m, winner);
     if (entry === null) return err('MATCH_NOT_READY', 'That side has no competitor yet');
-    if (m.nextMatchId !== null && m.nextSide !== null) {
-      const next = this.db.select().from(matches).where(eq(matches.id, m.nextMatchId)).get();
-      const placed = !next
-        ? null
-        : m.format === 'team'
-          ? m.nextSide === 'red'
-            ? next.redTeamId
-            : next.whiteTeamId
-          : m.nextSide === 'red'
-            ? next.redEntryId
-            : next.whiteEntryId;
-      if (next && hasStarted(next) && placed !== entry) {
+    // The winner and loser may already be in later matches; those must not have started.
+    const loser = sideOf(m, opponentOf(winner));
+    for (const [to, side, who] of [
+      [m.nextMatchId, m.nextSide, entry],
+      [m.loserNextMatchId, m.loserNextSide, loser],
+    ] as const) {
+      if (to === null || side === null) continue;
+      const next = this.db.select().from(matches).where(eq(matches.id, to)).get();
+      if (next && hasStarted(next) && sideOf(next, side) !== who) {
         return err(
           'MATCH_STARTED',
           `The next match (${next.matchNumber ?? next.id}) has already started. Correct that one first.`,
@@ -490,8 +481,7 @@ function syncMatchRow(
     if (courtId !== null && before?.status !== 'in_progress' && before?.status !== 'completed') {
       normalizeQueue(tx, courtId);
     }
-    const nextCourt = advanceWinner(tx, matchId);
-    if (nextCourt !== null) touched.push(nextCourt);
+    touched.push(...advanceWinner(tx, matchId));
   }
   return touched;
 }

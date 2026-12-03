@@ -78,6 +78,32 @@ describe('layoutKnockout', () => {
     ]);
   });
 
+  it('keeps a fight for 3rd place, fed by the semi-final losers, beside the bracket', () => {
+    // Semis 5 (1 beats 4) and 6 (3 beats 2), then 3rd place #7 and the final #8.
+    const linked = (
+      m: KnockoutMatch,
+      red: number,
+      white: number,
+      loser = false,
+    ): KnockoutMatch => ({
+      ...m,
+      from: { red: { id: 100 + red, loser }, white: { id: 100 + white, loser } },
+    });
+    const ms = [
+      ...eliminations,
+      linked(match(5, 1, 4, 'red'), 1, 2),
+      linked(match(6, 2, 3, 'white'), 3, 4),
+      linked(match(7, 4, 2), 5, 6, true),
+      linked(match(8, 1, 3), 5, 6),
+    ];
+    expect(shape(ms)).toEqual([
+      { label: 'Quarter-final', cells: ['0:#1', '1:#2', '2:#3', '3:#4'] },
+      { label: 'Semi-final', cells: ['0:#5', '1:#6'] },
+      { label: 'Final', cells: ['0:#8'] },
+    ]);
+    expect(layoutKnockout(ms)?.losers.map((m) => m.matchNumber)).toEqual([7]);
+  });
+
   it('is not a knockout when someone fights again after losing', () => {
     // A three-player round robin: 2 lost the first match and fights again.
     expect(layoutKnockout([match(1, 1, 2, 'red'), match(2, 1, 3), match(3, 2, 3)])).toBeNull();

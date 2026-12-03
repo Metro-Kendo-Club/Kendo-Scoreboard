@@ -177,6 +177,9 @@ export const matches = sqliteTable(
     /** Where the winner goes. */
     nextMatchId: integer('next_match_id').references((): AnySQLiteColumn => matches.id),
     nextSide: text('next_side', { enum: SIDES }),
+    /** Where the loser goes, e.g. a fight for 3rd place. */
+    loserNextMatchId: integer('loser_next_match_id').references((): AnySQLiteColumn => matches.id),
+    loserNextSide: text('loser_next_side', { enum: SIDES }),
     courtId: integer('court_id').references(() => courts.id, { onDelete: 'set null' }),
     queuePosition: integer('queue_position'),
     status: text('status', { enum: MATCH_STATUSES }).notNull().default('scheduled'),

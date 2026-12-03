@@ -542,18 +542,17 @@ export class AdminService {
       label: input.label,
       rulesOverrideJson: input.encho ? JSON.stringify(input.encho) : null,
     };
-    // A side may be the winner of an earlier match, filled in when that match ends.
+    // A side may be the winner or loser of an earlier match, filled in when that match ends.
+    const feederOf = (winnerOf?: number, loserOf?: number) =>
+      winnerOf !== undefined
+        ? { match: this.requireFeeder(winnerOf, division.id, false), loser: false }
+        : loserOf !== undefined
+          ? { match: this.requireFeeder(loserOf, division.id, true), loser: true }
+          : null;
     const from = {
-      red:
-        input.redFromMatchId !== undefined
-          ? this.requireFeeder(input.redFromMatchId, division.id)
-          : null,
-      white:
-        input.whiteFromMatchId !== undefined
-          ? this.requireFeeder(input.whiteFromMatchId, division.id)
-          : null,
+      red: feederOf(input.redFromMatchId, input.redLoserOfMatchId),
+      white: feederOf(input.whiteFromMatchId, input.whiteLoserOfMatchId),
     };
-
     const matchId = this.db.transaction((tx) => {
       let sides: Partial<typeof matches.$inferInsert>;
       if (team) {
@@ -618,11 +617,15 @@ export class AdminService {
         const feeder = from[side];
         if (!feeder) continue;
         tx.update(matches)
-          .set({ nextMatchId: m.id, nextSide: side })
-          .where(eq(matches.id, feeder.id))
+          .set(
+            feeder.loser
+              ? { loserNextMatchId: m.id, loserNextSide: side }
+              : { nextMatchId: m.id, nextSide: side },
+          )
+          .where(eq(matches.id, feeder.match.id))
           .run();
-        // A match that has already ended puts its winner in straight away.
-        advanceWinner(tx, feeder.id);
+        // A match that has already ended puts its winner or loser in straight away.
+        advanceWinner(tx, feeder.match.id);
       }
       if (input.courtId !== null) normalizeQueue(tx, input.courtId);
       return m.id;
@@ -631,29 +634,31 @@ export class AdminService {
     return this.requireMatchDto(matchId);
   }
 
-  /** An earlier match in this division whose winner can fill a side of a new match. */
-  private requireFeeder(id: number, divisionId: number) {
+  /** An earlier match in this division whose winner (or loser) can fill a side of a new match. */
+  private requireFeeder(id: number, divisionId: number, loser: boolean) {
     const m = this.db.select().from(matches).where(eq(matches.id, id)).get();
     if (!m || m.divisionId !== divisionId) {
       throw new HttpError(400, 'VALIDATION', "The earlier match must be in this match's division");
     }
     const name = `Match ${m.matchNumber ?? m.id}`;
+    const who = loser ? 'loser' : 'winner';
     if (m.pool !== null) {
       throw new HttpError(
         400,
         'VALIDATION',
-        `${name} is a pool match, which can end in a draw, so it has no winner to move on`,
+        `${name} is a pool match, which can end in a draw, so it has no ${who} to move on`,
       );
     }
-    if (m.nextMatchId !== null) {
+    const linked = loser ? m.loserNextMatchId : m.nextMatchId;
+    if (linked !== null) {
       const next = this.db
         .select({ matchNumber: matches.matchNumber, id: matches.id })
         .from(matches)
-        .where(eq(matches.id, m.nextMatchId))
+        .where(eq(matches.id, linked))
         .get();
       throw conflict(
         'ALREADY_LINKED',
-        `${name}'s winner already goes on to match ${next?.matchNumber ?? next?.id ?? ''}`,
+        `${name}'s ${who} already goes on to match ${next?.matchNumber ?? next?.id ?? ''}`,
       );
     }
     return m;
@@ -802,10 +807,14 @@ export class AdminService {
       );
     }
     this.db.transaction((tx) => {
-      // Matches whose winners would have come here no longer lead anywhere.
+      // Matches whose winners or losers would have come here no longer lead anywhere.
       tx.update(matches)
         .set({ nextMatchId: null, nextSide: null })
         .where(eq(matches.nextMatchId, matchId))
+        .run();
+      tx.update(matches)
+        .set({ loserNextMatchId: null, loserNextSide: null })
+        .where(eq(matches.loserNextMatchId, matchId))
         .run();
       tx.delete(matches).where(eq(matches.id, matchId)).run();
       if (m.courtId !== null) normalizeQueue(tx, m.courtId);

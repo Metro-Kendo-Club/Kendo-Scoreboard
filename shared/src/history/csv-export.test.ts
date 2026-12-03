@@ -28,6 +28,7 @@ const base: MatchHistoryDto = {
   pool: null,
   teamTally: null,
   nextMatchId: null,
+  loserNextMatchId: null,
   from: { red: null, white: null },
   score: { red: ['M', 'K'], white: ['D'], hansoku: { red: 0, white: 2 }, encho: true },
 };

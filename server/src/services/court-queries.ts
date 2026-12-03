@@ -12,7 +12,7 @@ import {
   type MatchSummary,
   type Side,
 } from '@kendo/shared';
-import { and, asc, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, or, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
 import type { Db, Executor } from '../db/client.js';
 import { loadMatchEvents } from '../db/event-store.js';
@@ -107,6 +107,7 @@ export function selectMatches(db: Executor, where: SQL | undefined): AdminMatchD
       divisionName: divisions.name,
       bracketId: matches.bracketId,
       nextMatchId: matches.nextMatchId,
+      loserNextMatchId: matches.loserNextMatchId,
       bracketSize: brackets.size,
       round: matches.round,
       slot: matches.slot,
@@ -140,7 +141,8 @@ export function selectMatches(db: Executor, where: SQL | undefined): AdminMatchD
     .orderBy(sql`${matches.queuePosition} is null`, asc(matches.queuePosition), asc(matches.id))
     .all();
   const lineups = resolveLineups(db, rows);
-  // Earlier matches whose winners fill each side.
+  // Earlier matches whose winners or losers fill each side.
+  const ids = rows.map((r) => r.id);
   const fromRows =
     rows.length === 0
       ? []
@@ -150,18 +152,17 @@ export function selectMatches(db: Executor, where: SQL | undefined): AdminMatchD
             matchNumber: matches.matchNumber,
             nextMatchId: matches.nextMatchId,
             nextSide: matches.nextSide,
+            loserNextMatchId: matches.loserNextMatchId,
+            loserNextSide: matches.loserNextSide,
           })
           .from(matches)
-          .where(
-            inArray(
-              matches.nextMatchId,
-              rows.map((r) => r.id),
-            ),
-          )
+          .where(or(inArray(matches.nextMatchId, ids), inArray(matches.loserNextMatchId, ids)))
           .all();
   const fromOf = (id: number, side: Side) => {
-    const f = fromRows.find((x) => x.nextMatchId === id && x.nextSide === side);
-    return f ? { id: f.id, matchNumber: f.matchNumber } : null;
+    const w = fromRows.find((x) => x.nextMatchId === id && x.nextSide === side);
+    if (w) return { id: w.id, matchNumber: w.matchNumber, loser: false };
+    const l = fromRows.find((x) => x.loserNextMatchId === id && x.loserNextSide === side);
+    return l ? { id: l.id, matchNumber: l.matchNumber, loser: true } : null;
   };
   const team = (id: number | null, name: string | null): CompetitorInfo | null =>
     id !== null && name !== null
@@ -197,6 +198,7 @@ export function selectMatches(db: Executor, where: SQL | undefined): AdminMatchD
       completedAt: r.completedAt,
       pool: r.pool,
       nextMatchId: r.nextMatchId,
+      loserNextMatchId: r.loserNextMatchId,
       from: { red: fromOf(r.id, 'red'), white: fromOf(r.id, 'white') },
       teamTally:
         r.format === 'team' && r.stateJson && r.status === 'completed'

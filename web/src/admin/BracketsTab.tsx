@@ -225,7 +225,7 @@ function HandMadeMatches({
           title={title}
           subtitle={
             layout
-              ? 'A match leads to the next match its winner fights in. On the Matches page, set a side to "Winner of match #N" and the winner moves on by itself.'
+              ? 'A match leads to the next match its winner fights in. On the Matches page, set a side to "Winner of #N" (or "Loser of #N" for a fight for 3rd place) and the team moves on by itself.'
               : 'These matches are not a knockout (someone fights again after losing or a draw), so they are listed in order.'
           }
         >
@@ -527,6 +527,7 @@ export function BracketView({
       label: r.label,
       cells: r.matches.map((m) => ({ slot: m.slot ?? 0, match: m, feeders: [null, null] })),
     })),
+    losers: [],
   };
   return <KnockoutView layout={layout} onSelect={onSelect} />;
 }
@@ -545,7 +546,7 @@ function KnockoutView({
         className="grid gap-x-4"
         style={{
           gridTemplateColumns: `repeat(${layout.rounds.length}, minmax(13rem, 1fr))`,
-          gridTemplateRows: `auto repeat(${firstRound}, minmax(4.5rem, auto))`,
+          gridTemplateRows: `auto repeat(${firstRound}, minmax(4.5rem, auto))${layout.losers.length > 0 ? ' auto' : ''}`,
         }}
       >
         {layout.rounds.map((r, col) => (
@@ -573,6 +574,16 @@ function KnockoutView({
             </div>
           ));
         })}
+        {layout.losers.length > 0 && (
+          <div
+            className="flex flex-col gap-2 pt-4"
+            style={{ gridColumn: layout.rounds.length, gridRow: 2 + firstRound }}
+          >
+            {layout.losers.map((m) => (
+              <BracketMatch key={m.id} match={m} onSelect={onSelect} />
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -621,7 +632,7 @@ function BracketMatch({
             (bye
               ? 'bye'
               : m.from[side]
-                ? `Winner of #${m.from[side].matchNumber ?? m.from[side].id}`
+                ? `${m.from[side].loser ? 'Loser' : 'Winner'} of #${m.from[side].matchNumber ?? m.from[side].id}`
                 : 'TBD')}
         </span>
         {won && !bye && <span className="text-amber-400">✓</span>}

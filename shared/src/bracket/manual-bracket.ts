@@ -9,8 +9,8 @@ export interface KnockoutMatch {
   winnerSide: Side | null;
   red: { entryId: number } | null;
   white: { entryId: number } | null;
-  /** For each side, the earlier match whose winner fills it, when set when it was created. */
-  from?: Record<Side, { id: number } | null>;
+  /** For each side, the earlier match whose winner (or loser) fills it, set when it was created. */
+  from?: Record<Side, { id: number; loser?: boolean } | null>;
 }
 
 /** A place in the drawn bracket: a match, or one not created yet whose feeders are known. */
@@ -23,6 +23,8 @@ export interface KnockoutCell<M> {
 
 export interface KnockoutLayout<M> {
   rounds: { round: number; label: string; cells: KnockoutCell<M>[] }[];
+  /** Matches for losers, such as a fight for 3rd place, drawn apart from the bracket. */
+  losers: M[];
 }
 
 const winnerOf = (m: KnockoutMatch) =>
@@ -31,14 +33,17 @@ const winnerOf = (m: KnockoutMatch) =>
 /**
  * Lay out matches made by hand as a single-elimination bracket. A side made "winner of
  * match #N" is fed by that match; otherwise the feeder is worked out from the results:
- * a match feeds the next match its winner fights in. Places
+ * a match feeds the next match its winner fights in. A match with a "loser of match #N"
+ * side, such as a fight for 3rd place, is kept apart in `losers`. Places
  * the next round needs but nobody has created yet are filled in, so the admin can see who
  * meets there. Returns null when the matches are not a knockout, such as a round robin
  * where someone fights again after losing or a draw.
  */
 export function layoutKnockout<M extends KnockoutMatch>(input: M[]): KnockoutLayout<M> | null {
-  if (input.length === 0) return null;
-  const ms = [...input].sort((a, b) => (a.matchNumber ?? a.id) - (b.matchNumber ?? b.id));
+  const losers = input.filter((m) => m.from?.red?.loser || m.from?.white?.loser);
+  const knockout = input.filter((m) => !losers.includes(m));
+  if (knockout.length === 0) return null;
+  const ms = [...knockout].sort((a, b) => (a.matchNumber ?? a.id) - (b.matchNumber ?? b.id));
 
   // Who fed each match, by side, and each match's round.
   const feeders = new Map<number, M[]>();
@@ -124,5 +129,6 @@ export function layoutKnockout<M extends KnockoutMatch>(input: M[]): KnockoutLay
       label: roundLabel(i + 1, totalRounds),
       cells: [...(cells[i + 1]?.values() ?? [])].sort((a, b) => a.slot - b.slot),
     })),
+    losers,
   };
 }

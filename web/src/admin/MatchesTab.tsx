@@ -124,7 +124,10 @@ function MatchRow({ match: m }: { match: AdminMatchDto }) {
 /** A side's competitor, or which match's winner will fill it. */
 function sideText(m: AdminMatchDto, side: 'red' | 'white') {
   const from = m.from[side];
-  return m[side]?.name ?? (from ? `Winner of #${from.matchNumber ?? from.id}` : 'TBD');
+  return (
+    m[side]?.name ??
+    (from ? `${from.loser ? 'Loser' : 'Winner'} of #${from.matchNumber ?? from.id}` : 'TBD')
+  );
 }
 
 type EnchoChoice = 'division' | 'off' | 'on';
@@ -169,25 +172,28 @@ function CreateMatchForm({
         value: String(p.id),
         label: p.dojo ? `${p.name} — ${p.dojo}` : p.name,
       }));
-  // Earlier knockout matches in this division whose winner has nowhere to go yet.
-  const feeders = matches
-    .filter(
-      (m) =>
-        m.divisionId === division?.id &&
-        m.bracketId === null &&
-        m.pool === null &&
-        m.nextMatchId === null,
-    )
-    .map((m) => ({
-      value: `m${m.id}`,
-      label: `Winner of #${m.matchNumber ?? m.id}${m.roundLabel ? ` (${m.roundLabel})` : ''}`,
-    }));
+  // Earlier knockout matches in this division whose winner or loser has nowhere to go yet.
+  const earlier = matches.filter(
+    (m) => m.divisionId === division?.id && m.bracketId === null && m.pool === null,
+  );
+  const feederOption = (m: AdminMatchDto, kind: 'Winner' | 'Loser') => ({
+    value: `${kind === 'Winner' ? 'w' : 'l'}${m.id}`,
+    label: `${kind} of #${m.matchNumber ?? m.id}${m.roundLabel ? ` (${m.roundLabel})` : ''}`,
+  });
+  const winners = earlier
+    .filter((m) => m.nextMatchId === null)
+    .map((m) => feederOption(m, 'Winner'));
+  const losers = earlier
+    .filter((m) => m.loserNextMatchId === null)
+    .map((m) => feederOption(m, 'Loser'));
   const sideOf = (prefix: 'red' | 'white', value: string) =>
-    value.startsWith('m')
+    value.startsWith('w')
       ? { [`${prefix}FromMatchId`]: Number(value.slice(1)) }
-      : team
-        ? { [`${prefix}TeamId`]: Number(value) }
-        : { [`${prefix}PlayerId`]: Number(value) };
+      : value.startsWith('l')
+        ? { [`${prefix}LoserOfMatchId`]: Number(value.slice(1)) }
+        : team
+          ? { [`${prefix}TeamId`]: Number(value) }
+          : { [`${prefix}PlayerId`]: Number(value) };
 
   if (divisions.length === 0) return <Empty>Add a division first.</Empty>;
 
@@ -209,14 +215,20 @@ function CreateMatchForm({
           {o.label}
         </option>
       ))}
-      {feeders.length > 0 && (
-        <optgroup label="Winner of an earlier match">
-          {feeders.map((o) => (
-            <option key={o.value} value={o.value} disabled={o.value === other}>
-              {o.label}
-            </option>
-          ))}
-        </optgroup>
+      {[
+        { group: 'Winner of an earlier match', list: winners },
+        { group: 'Loser of an earlier match (e.g. for 3rd place)', list: losers },
+      ].map(
+        ({ group, list }) =>
+          list.length > 0 && (
+            <optgroup key={group} label={group}>
+              {list.map((o) => (
+                <option key={o.value} value={o.value} disabled={o.value === other}>
+                  {o.label}
+                </option>
+              ))}
+            </optgroup>
+          ),
       )}
     </select>
   );

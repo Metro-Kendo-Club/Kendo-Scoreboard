@@ -43,6 +43,7 @@ function match(
     pool: null,
     teamTally: null,
     nextMatchId: null,
+    loserNextMatchId: null,
     from: { red: null, white: null },
     score: winnerSide
       ? { red: ['M', 'M'], white: [], hansoku: { red: 0, white: 0 }, encho: false }

@@ -705,6 +705,59 @@ describe('team divisions', () => {
     expect(late.body).toMatchObject({ ok: false, error: { code: 'MATCH_STARTED' } });
   });
 
+  it('sends the semi-final losers to a fight for 3rd place set up before play', async () => {
+    await start();
+    const div = await teamDivision();
+    await ok('POST', '/api/teams/roster/commit', {
+      divisionId: div.id,
+      text: [1, 2, 3, 4].map((n) => `${n}\tA${n}\tB${n}\tC${n}\tD${n}\tE${n}`).join('\n'),
+    });
+    const [t1, t2, t3, t4] = await ok<TeamDto[]>('GET', '/api/teams');
+    const create = (body: object) =>
+      ok<AdminMatchDto>('POST', '/api/matches', { divisionId: div.id, ...body });
+    const s1 = await create({ redTeamId: t1!.id, whiteTeamId: t4!.id });
+    const s2 = await create({ redTeamId: t2!.id, whiteTeamId: t3!.id });
+    const third = await create({ redLoserOfMatchId: s1.id, whiteLoserOfMatchId: s2.id });
+    const final = await create({ redFromMatchId: s1.id, whiteFromMatchId: s2.id });
+    expect(third.from).toMatchObject({ red: { id: s1.id, loser: true }, white: { id: s2.id } });
+    // A loser, like a winner, can only go on to one match.
+    const twice = await api('POST', '/api/matches', {
+      divisionId: div.id,
+      redLoserOfMatchId: s1.id,
+      whiteTeamId: t2!.id,
+    });
+    expect(twice.body).toMatchObject({ ok: false, error: { code: 'ALREADY_LINKED' } });
+
+    const result = (id: number, winner: 'red' | 'white') =>
+      ok('PUT', `/api/matches/${id}/result`, { winner, reason: 'test' });
+    await result(s1.id, 'red');
+    await result(s2.id, 'white');
+    const now = async (id: number) =>
+      (await ok<AdminMatchDto[]>('GET', '/api/matches')).find((m) => m.id === id)!;
+    const th = await now(third.id);
+    expect([th.red?.teamId, th.white?.teamId]).toEqual([t4!.id, t2!.id]);
+    // Each loser brings its own lineup from the semi.
+    expect(th.lineup!.red.map((x) => x?.name)).toEqual(['A4', 'B4', 'C4', 'D4', 'E4']);
+    expect(th.lineup!.white[0]?.name).toBe('A2');
+    const f = await now(final.id);
+    expect([f.red?.teamId, f.white?.teamId]).toEqual([t1!.id, t3!.id]);
+
+    // Once 3rd place has started, a semi result that would change who is in it is refused.
+    const op: Client = connect(url, { transports: ['websocket'], reconnection: false });
+    clients.push(op);
+    const t = await ok<TournamentDto>('GET', '/api/tournament');
+    await ok('POST', `/api/matches/${third.id}/court`, { courtId: t.courts[0]!.id });
+    await op.emitWithAck('court:join', { courtNumber: 1, role: 'operator' });
+    expect(
+      await op.emitWithAck('match:load', { matchId: third.id, clientCmdId: 'load-third-0001' }),
+    ).toMatchObject({ ok: true });
+    const late = await api('PUT', `/api/matches/${s1.id}/result`, {
+      winner: 'white',
+      reason: 'test',
+    });
+    expect(late.body).toMatchObject({ ok: false, error: { code: 'MATCH_STARTED' } });
+  });
+
   it('frees an earlier match when the match its winner goes to is deleted', async () => {
     await start();
     const div = await teamDivision();
