@@ -109,7 +109,11 @@ Use this when the devices can't all join one network, for example when court sta
    ```powershell
    winget install --id Cloudflare.cloudflared
    ```
-   On macOS: `brew install cloudflared`.
+   On macOS: `brew install cloudflared`. If the Mac doesn't have [Homebrew](https://brew.sh/), download it in Terminal instead (for an Intel Mac, replace `arm64` with `amd64`):
+   ```bash
+   curl -L https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-darwin-arm64.tgz | tar -xz
+   ```
+   This puts `cloudflared` in the current folder. In step 4, run it from that folder as `./cloudflared` instead of `cloudflared`.
 3. **Start the server** with `npm start`.
 4. **In a second window, start the tunnel**, and leave the window open all day:
    ```bash
