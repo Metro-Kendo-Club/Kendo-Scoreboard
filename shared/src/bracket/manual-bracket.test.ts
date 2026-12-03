@@ -53,6 +53,31 @@ describe('layoutKnockout', () => {
     ]);
   });
 
+  it('follows "winner of match #N" links before anyone is known', () => {
+    // The whole bracket set up before play: Semifinal A takes the winners of #1 and #2,
+    // Semifinal B of #3 and #4, and the Final the two semi-final winners.
+    const tbd = (n: number, red: number, white: number): KnockoutMatch => ({
+      id: 100 + n,
+      matchNumber: n,
+      status: 'scheduled',
+      winnerSide: null,
+      red: null,
+      white: null,
+      from: { red: { id: 100 + red }, white: { id: 100 + white } },
+    });
+    const ms = [
+      ...eliminations.map((m) => ({ ...m, status: 'scheduled', winnerSide: null })),
+      tbd(5, 3, 4),
+      tbd(6, 1, 2),
+      tbd(7, 6, 5),
+    ];
+    expect(shape(ms)).toEqual([
+      { label: 'Quarter-final', cells: ['0:#1', '1:#2', '2:#3', '3:#4'] },
+      { label: 'Semi-final', cells: ['0:#6', '1:#5'] },
+      { label: 'Final', cells: ['0:#7'] },
+    ]);
+  });
+
   it('is not a knockout when someone fights again after losing', () => {
     // A three-player round robin: 2 lost the first match and fights again.
     expect(layoutKnockout([match(1, 1, 2, 'red'), match(2, 1, 3), match(3, 2, 3)])).toBeNull();

@@ -42,6 +42,8 @@ function match(
     completedAt: winnerSide ? 1 : null,
     pool: null,
     teamTally: null,
+    nextMatchId: null,
+    from: { red: null, white: null },
     score: winnerSide
       ? { red: ['M', 'M'], white: [], hansoku: { red: 0, white: 0 }, encho: false }
       : null,

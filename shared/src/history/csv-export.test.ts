@@ -27,6 +27,8 @@ const base: MatchHistoryDto = {
   completedAt: new Date(2026, 9, 19, 14, 5, 9).getTime(),
   pool: null,
   teamTally: null,
+  nextMatchId: null,
+  from: { red: null, white: null },
   score: { red: ['M', 'K'], white: ['D'], hansoku: { red: 0, white: 2 }, encho: true },
 };
 

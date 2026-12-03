@@ -36,7 +36,13 @@ export function MatchesTab({
   return (
     <div className="grid gap-4 xl:grid-cols-[minmax(18rem,24rem)_1fr]">
       <Card title="Create match">
-        <CreateMatchForm players={players} teams={teams} divisions={divisions} courts={courts} />
+        <CreateMatchForm
+          players={players}
+          teams={teams}
+          divisions={divisions}
+          courts={courts}
+          matches={matches}
+        />
       </Card>
       <Card title={`Matches (${matches.length})`}>
         {matches.length === 0 ? (
@@ -80,8 +86,8 @@ function MatchRow({ match: m }: { match: AdminMatchDto }) {
         {m.divisionName}
         {m.roundLabel && <span className="block text-xs text-neutral-400">{m.roundLabel}</span>}
       </td>
-      <td className="pr-2 text-red-400">{m.red?.name ?? 'TBD'}</td>
-      <td className="pr-2">{m.white?.name ?? 'TBD'}</td>
+      <td className="pr-2 text-red-400">{sideText(m, 'red')}</td>
+      <td className="pr-2">{sideText(m, 'white')}</td>
       <td className="pr-2">{m.courtNumber ?? '—'}</td>
       <td className="pr-2 text-sm">
         {m.status === 'completed' && m.winnerSide && m.resultType
@@ -115,6 +121,12 @@ function MatchRow({ match: m }: { match: AdminMatchDto }) {
   );
 }
 
+/** A side's competitor, or which match's winner will fill it. */
+function sideText(m: AdminMatchDto, side: 'red' | 'white') {
+  const from = m.from[side];
+  return m[side]?.name ?? (from ? `Winner of #${from.matchNumber ?? from.id}` : 'TBD');
+}
+
 type EnchoChoice = 'division' | 'off' | 'on';
 
 function CreateMatchForm({
@@ -122,11 +134,13 @@ function CreateMatchForm({
   teams,
   divisions,
   courts,
+  matches,
 }: {
   players: PlayerDto[];
   teams: TeamDto[];
   divisions: DivisionDto[];
   courts: CourtInfo[];
+  matches: AdminMatchDto[];
 }) {
   const [divisionId, setDivisionId] = useState('');
   const [redId, setRedId] = useState('');
@@ -146,9 +160,34 @@ function CreateMatchForm({
     () => [...players].sort((a, b) => a.name.localeCompare(b.name)),
     [players],
   );
-  const options: { id: number; label: string }[] = team
-    ? teams.filter((t) => t.divisionId === division?.id).map((t) => ({ id: t.id, label: t.name }))
-    : sorted.map((p) => ({ id: p.id, label: p.dojo ? `${p.name} — ${p.dojo}` : p.name }));
+  // Values: a team or player id, or "m<id>" for the winner of an earlier match.
+  const options: { value: string; label: string }[] = team
+    ? teams
+        .filter((t) => t.divisionId === division?.id)
+        .map((t) => ({ value: String(t.id), label: t.name }))
+    : sorted.map((p) => ({
+        value: String(p.id),
+        label: p.dojo ? `${p.name} — ${p.dojo}` : p.name,
+      }));
+  // Earlier knockout matches in this division whose winner has nowhere to go yet.
+  const feeders = matches
+    .filter(
+      (m) =>
+        m.divisionId === division?.id &&
+        m.bracketId === null &&
+        m.pool === null &&
+        m.nextMatchId === null,
+    )
+    .map((m) => ({
+      value: `m${m.id}`,
+      label: `Winner of #${m.matchNumber ?? m.id}${m.roundLabel ? ` (${m.roundLabel})` : ''}`,
+    }));
+  const sideOf = (prefix: 'red' | 'white', value: string) =>
+    value.startsWith('m')
+      ? { [`${prefix}FromMatchId`]: Number(value.slice(1)) }
+      : team
+        ? { [`${prefix}TeamId`]: Number(value) }
+        : { [`${prefix}PlayerId`]: Number(value) };
 
   if (divisions.length === 0) return <Empty>Add a division first.</Empty>;
 
@@ -166,10 +205,19 @@ function CreateMatchForm({
     <select className={inputClass} value={value} onChange={(e) => set(e.target.value)}>
       <option value="">{team ? 'Choose team…' : 'Choose player…'}</option>
       {options.map((o) => (
-        <option key={o.id} value={o.id} disabled={String(o.id) === other}>
+        <option key={o.value} value={o.value} disabled={o.value === other}>
           {o.label}
         </option>
       ))}
+      {feeders.length > 0 && (
+        <optgroup label="Winner of an earlier match">
+          {feeders.map((o) => (
+            <option key={o.value} value={o.value} disabled={o.value === other}>
+              {o.label}
+            </option>
+          ))}
+        </optgroup>
+      )}
     </select>
   );
 
@@ -178,9 +226,7 @@ function CreateMatchForm({
       className="flex flex-col gap-3"
       onSubmit={async (e) => {
         e.preventDefault();
-        const sides = team
-          ? { redTeamId: Number(redId), whiteTeamId: Number(whiteId) }
-          : { redPlayerId: Number(redId), whitePlayerId: Number(whiteId) };
+        const sides = { ...sideOf('red', redId), ...sideOf('white', whiteId) };
         const ok = await create.run(() =>
           api('POST', '/api/matches', {
             divisionId: Number(effectiveDivision),

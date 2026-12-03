@@ -215,7 +215,15 @@ export class MatchService {
     if (entry === null) return err('MATCH_NOT_READY', 'That side has no competitor yet');
     if (m.nextMatchId !== null && m.nextSide !== null) {
       const next = this.db.select().from(matches).where(eq(matches.id, m.nextMatchId)).get();
-      const placed = next ? (m.nextSide === 'red' ? next.redEntryId : next.whiteEntryId) : null;
+      const placed = !next
+        ? null
+        : m.format === 'team'
+          ? m.nextSide === 'red'
+            ? next.redTeamId
+            : next.whiteTeamId
+          : m.nextSide === 'red'
+            ? next.redEntryId
+            : next.whiteEntryId;
       if (next && hasStarted(next) && placed !== entry) {
         return err(
           'MATCH_STARTED',

@@ -9,6 +9,8 @@ export interface KnockoutMatch {
   winnerSide: Side | null;
   red: { entryId: number } | null;
   white: { entryId: number } | null;
+  /** For each side, the earlier match whose winner fills it, when set when it was created. */
+  from?: Record<Side, { id: number } | null>;
 }
 
 /** A place in the drawn bracket: a match, or one not created yet whose feeders are known. */
@@ -27,8 +29,9 @@ const winnerOf = (m: KnockoutMatch) =>
   m.status === 'completed' && m.winnerSide ? (m[m.winnerSide]?.entryId ?? null) : null;
 
 /**
- * Lay out matches made by hand as a single-elimination bracket, working out which match
- * feeds which from the results: a match feeds the next match its winner fights in. Places
+ * Lay out matches made by hand as a single-elimination bracket. A side made "winner of
+ * match #N" is fed by that match; otherwise the feeder is worked out from the results:
+ * a match feeds the next match its winner fights in. Places
  * the next round needs but nobody has created yet are filled in, so the admin can see who
  * meets there. Returns null when the matches are not a knockout, such as a round robin
  * where someone fights again after losing or a draw.
@@ -42,9 +45,19 @@ export function layoutKnockout<M extends KnockoutMatch>(input: M[]): KnockoutLay
   const round = new Map<number, number>();
   const fedInto = new Set<number>();
   const lastMatch = new Map<number, M>();
+  const byId = new Map(ms.map((m) => [m.id, m]));
   for (const m of ms) {
     const from: M[] = [];
-    for (const c of [m.red, m.white]) {
+    for (const side of ['red', 'white'] as const) {
+      const c = m[side];
+      const link = m.from?.[side];
+      const linked = link ? byId.get(link.id) : undefined;
+      if (linked) {
+        from.push(linked);
+        fedInto.add(linked.id);
+        if (c) lastMatch.set(c.entryId, m);
+        continue;
+      }
       if (!c) continue;
       const prev = lastMatch.get(c.entryId);
       if (prev) {

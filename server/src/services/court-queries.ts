@@ -10,6 +10,7 @@ import {
   type CourtSnapshot,
   type MatchState,
   type MatchSummary,
+  type Side,
 } from '@kendo/shared';
 import { and, asc, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
@@ -105,6 +106,7 @@ export function selectMatches(db: Executor, where: SQL | undefined): AdminMatchD
       divisionId: matches.divisionId,
       divisionName: divisions.name,
       bracketId: matches.bracketId,
+      nextMatchId: matches.nextMatchId,
       bracketSize: brackets.size,
       round: matches.round,
       slot: matches.slot,
@@ -138,6 +140,29 @@ export function selectMatches(db: Executor, where: SQL | undefined): AdminMatchD
     .orderBy(sql`${matches.queuePosition} is null`, asc(matches.queuePosition), asc(matches.id))
     .all();
   const lineups = resolveLineups(db, rows);
+  // Earlier matches whose winners fill each side.
+  const fromRows =
+    rows.length === 0
+      ? []
+      : db
+          .select({
+            id: matches.id,
+            matchNumber: matches.matchNumber,
+            nextMatchId: matches.nextMatchId,
+            nextSide: matches.nextSide,
+          })
+          .from(matches)
+          .where(
+            inArray(
+              matches.nextMatchId,
+              rows.map((r) => r.id),
+            ),
+          )
+          .all();
+  const fromOf = (id: number, side: Side) => {
+    const f = fromRows.find((x) => x.nextMatchId === id && x.nextSide === side);
+    return f ? { id: f.id, matchNumber: f.matchNumber } : null;
+  };
   const team = (id: number | null, name: string | null): CompetitorInfo | null =>
     id !== null && name !== null
       ? { entryId: id, playerId: null, teamId: id, name, dojo: '' }
@@ -171,6 +196,8 @@ export function selectMatches(db: Executor, where: SQL | undefined): AdminMatchD
       resultType: r.resultType,
       completedAt: r.completedAt,
       pool: r.pool,
+      nextMatchId: r.nextMatchId,
+      from: { red: fromOf(r.id, 'red'), white: fromOf(r.id, 'white') },
       teamTally:
         r.format === 'team' && r.stateJson && r.status === 'completed'
           ? teamScore(JSON.parse(r.stateJson) as MatchState)

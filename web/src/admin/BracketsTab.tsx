@@ -225,7 +225,7 @@ function HandMadeMatches({
           title={title}
           subtitle={
             layout
-              ? 'Worked out from results: a match leads to the next match its winner fights in. Create the next match on the Matches page once a winner is known.'
+              ? 'A match leads to the next match its winner fights in. On the Matches page, set a side to "Winner of match #N" and the winner moves on by itself.'
               : 'These matches are not a knockout (someone fights again after losing or a draw), so they are listed in order.'
           }
         >
@@ -617,7 +617,12 @@ function BracketMatch({
       <div className={`flex items-center gap-2 px-2 py-1 ${won ? 'font-bold' : ''}`}>
         <span className={`size-2 rounded-full ${side === 'red' ? 'bg-aka' : 'bg-neutral-200'}`} />
         <span className={`flex-1 truncate ${c ? '' : 'text-neutral-500'}`}>
-          {c?.name ?? (bye ? 'bye' : 'TBD')}
+          {c?.name ??
+            (bye
+              ? 'bye'
+              : m.from[side]
+                ? `Winner of #${m.from[side].matchNumber ?? m.from[side].id}`
+                : 'TBD')}
         </span>
         {won && !bye && <span className="text-amber-400">✓</span>}
       </div>

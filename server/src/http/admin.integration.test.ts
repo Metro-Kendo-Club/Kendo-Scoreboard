@@ -634,6 +634,97 @@ describe('team divisions', () => {
     });
   });
 
+  it('sets up a team knockout before play and moves each winner on with its lineup', async () => {
+    await start();
+    const div = await teamDivision();
+    await ok('POST', '/api/teams/roster/commit', {
+      divisionId: div.id,
+      text: [1, 2, 3, 4].map((n) => `${n}\tA${n}\tB${n}\tC${n}\tD${n}\tE${n}`).join('\n'),
+    });
+    const [t1, t2, t3, t4] = await ok<TeamDto[]>('GET', '/api/teams');
+    const t = await ok<TournamentDto>('GET', '/api/tournament');
+    const court1 = t.courts[0]!.id;
+    const create = (body: object) =>
+      ok<AdminMatchDto>('POST', '/api/matches', { divisionId: div.id, ...body });
+    const e1 = await create({ redTeamId: t1!.id, whiteTeamId: t4!.id, label: 'Pool 1' });
+    const e2 = await create({ redTeamId: t2!.id, whiteTeamId: t3!.id, label: 'Pool 2' });
+    const final = await create({
+      redFromMatchId: e1.id,
+      whiteFromMatchId: e2.id,
+      label: 'Final',
+      courtId: court1,
+    });
+    expect(final).toMatchObject({
+      red: null,
+      white: null,
+      from: { red: { id: e1.id }, white: { id: e2.id } },
+    });
+    // A winner can only go on to one match.
+    const twice = await api('POST', '/api/matches', {
+      divisionId: div.id,
+      redFromMatchId: e1.id,
+      whiteTeamId: t2!.id,
+    });
+    expect(twice.body).toMatchObject({ ok: false, error: { code: 'ALREADY_LINKED' } });
+
+    // Queued, but not loadable until both teams are known.
+    const op: Client = connect(url, { transports: ['websocket'], reconnection: false });
+    clients.push(op);
+    await op.emitWithAck('court:join', { courtNumber: 1, role: 'operator' });
+    expect(
+      await op.emitWithAck('match:load', { matchId: final.id, clientCmdId: 'load-final-0001' }),
+    ).toMatchObject({ ok: false, error: { code: 'MATCH_NOT_READY' } });
+
+    const result = (id: number, winner: 'red' | 'white') =>
+      ok('PUT', `/api/matches/${id}/result`, { winner, reason: 'test' });
+    const finalNow = async () =>
+      (await ok<AdminMatchDto[]>('GET', '/api/matches')).find((m) => m.id === final.id)!;
+    await result(e1.id, 'white');
+    let f = await finalNow();
+    expect(f.red?.teamId).toBe(t4!.id);
+    expect(f.white).toBeNull();
+    // Team 4 moves on with the lineup it fought with; the other side is still empty.
+    expect(f.lineup!.red.map((x) => x?.name)).toEqual(['A4', 'B4', 'C4', 'D4', 'E4']);
+    expect(f.lineup!.white.every((x) => x === null)).toBe(true);
+
+    await result(e2.id, 'red');
+    // A corrected result moves the new winner on while the next match is unplayed.
+    await result(e1.id, 'red');
+    f = await finalNow();
+    expect([f.red?.teamId, f.white?.teamId]).toEqual([t1!.id, t2!.id]);
+    expect(f.lineup!.red[0]?.name).toBe('A1');
+    expect(f.lineup!.white[0]?.name).toBe('A2');
+    expect(
+      await op.emitWithAck('match:load', { matchId: final.id, clientCmdId: 'load-final-0002' }),
+    ).toMatchObject({ ok: true });
+    // Once the final has started, the earlier result can no longer change who is in it.
+    const late = await api('PUT', `/api/matches/${e1.id}/result`, {
+      winner: 'white',
+      reason: 'test',
+    });
+    expect(late.body).toMatchObject({ ok: false, error: { code: 'MATCH_STARTED' } });
+  });
+
+  it('frees an earlier match when the match its winner goes to is deleted', async () => {
+    await start();
+    const div = await teamDivision();
+    await ok('POST', '/api/teams/roster/commit', { divisionId: div.id, text: roster });
+    const [a, b] = await ok<TeamDto[]>('GET', '/api/teams');
+    const e = await ok<AdminMatchDto>('POST', '/api/matches', {
+      divisionId: div.id,
+      redTeamId: a!.id,
+      whiteTeamId: b!.id,
+    });
+    const next = await ok<AdminMatchDto>('POST', '/api/matches', {
+      divisionId: div.id,
+      redFromMatchId: e.id,
+      whiteTeamId: b!.id,
+    });
+    await ok('DELETE', `/api/matches/${next.id}`);
+    const after = (await ok<AdminMatchDto[]>('GET', '/api/matches')).find((m) => m.id === e.id);
+    expect(after?.nextMatchId).toBeNull();
+  });
+
   it('creates a pool of every pairing, allows a drawn match and reports the tally', async () => {
     await start();
     await ok('POST', '/api/tournament', { name: 'Inter-club shiai' });

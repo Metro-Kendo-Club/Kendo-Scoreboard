@@ -118,7 +118,10 @@ export const enchoOverrideSchema = z.object({
 });
 export type EnchoOverride = z.infer<typeof enchoOverrideSchema>;
 
-/** Players for an individual division, teams for a team division. */
+/**
+ * Players for an individual division, teams for a team division. A side can instead be
+ * the winner of an earlier match (`redFromMatchId`), filled in when that match ends.
+ */
 export const createMatchSchema = z
   .object({
     divisionId: id,
@@ -126,6 +129,8 @@ export const createMatchSchema = z
     whitePlayerId: id.optional(),
     redTeamId: id.optional(),
     whiteTeamId: id.optional(),
+    redFromMatchId: id.optional(),
+    whiteFromMatchId: id.optional(),
     courtId: id.nullable().default(null),
     /** Stage label, e.g. "Semifinal A". */
     label: optionalText(50),
@@ -133,15 +138,15 @@ export const createMatchSchema = z
   })
   .refine(
     (m) =>
-      (m.redPlayerId !== undefined && m.whitePlayerId !== undefined) ||
-      (m.redTeamId !== undefined && m.whiteTeamId !== undefined),
+      (m.redPlayerId ?? m.redTeamId ?? m.redFromMatchId) !== undefined &&
+      (m.whitePlayerId ?? m.whiteTeamId ?? m.whiteFromMatchId) !== undefined,
     { message: 'Choose both sides', path: ['whitePlayerId'] },
   )
   .refine(
     (m) =>
-      m.redPlayerId === undefined
-        ? m.redTeamId !== m.whiteTeamId
-        : m.redPlayerId !== m.whitePlayerId,
+      (m.redPlayerId === undefined || m.redPlayerId !== m.whitePlayerId) &&
+      (m.redTeamId === undefined || m.redTeamId !== m.whiteTeamId) &&
+      (m.redFromMatchId === undefined || m.redFromMatchId !== m.whiteFromMatchId),
     { message: 'A side cannot fight itself', path: ['whitePlayerId'] },
   );
 
@@ -319,6 +324,10 @@ export interface AdminMatchDto extends MatchSummary {
   pool: string | null;
   /** Team matches that have been played: bout wins and ippon per team. */
   teamTally: Record<Side, TeamTally> | null;
+  /** The match this one's winner goes on to, if any. */
+  nextMatchId: number | null;
+  /** For each side, the earlier match whose winner fills it. */
+  from: Record<Side, { id: number; matchNumber: number | null } | null>;
 }
 
 export interface CourtBoardDto {

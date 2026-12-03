@@ -41,6 +41,7 @@ import {
   matchSummary,
   selectMatches,
 } from './court-queries.js';
+import { advanceWinner } from './advance.js';
 import { normalizeQueue } from './queue.js';
 
 export interface AdminServiceOptions {
@@ -541,42 +542,58 @@ export class AdminService {
       label: input.label,
       rulesOverrideJson: input.encho ? JSON.stringify(input.encho) : null,
     };
+    // A side may be the winner of an earlier match, filled in when that match ends.
+    const from = {
+      red:
+        input.redFromMatchId !== undefined
+          ? this.requireFeeder(input.redFromMatchId, division.id)
+          : null,
+      white:
+        input.whiteFromMatchId !== undefined
+          ? this.requireFeeder(input.whiteFromMatchId, division.id)
+          : null,
+    };
 
     const matchId = this.db.transaction((tx) => {
       let sides: Partial<typeof matches.$inferInsert>;
       if (team) {
-        if (input.redTeamId === undefined || input.whiteTeamId === undefined) {
+        const redId = from.red ? null : (input.redTeamId ?? null);
+        const whiteId = from.white ? null : (input.whiteTeamId ?? null);
+        if ((redId === null && !from.red) || (whiteId === null && !from.white)) {
           throw new HttpError(
             400,
             'VALIDATION',
             `${division.name} is a team division: choose two teams`,
           );
         }
-        const red = this.requireTeam(input.redTeamId, division.id);
-        const white = this.requireTeam(input.whiteTeamId, division.id);
+        const red = redId !== null ? this.requireTeam(redId, division.id) : null;
+        const white = whiteId !== null ? this.requireTeam(whiteId, division.id) : null;
         // Each team fields its roster order; members may swap after the team's first match.
+        const empty = Array.from({ length: division.teamSize }, () => null);
         const lineup = {
-          red: this.rosterIds(red.id, division.teamSize),
-          white: this.rosterIds(white.id, division.teamSize),
+          red: red ? this.rosterIds(red.id, division.teamSize) : empty,
+          white: white ? this.rosterIds(white.id, division.teamSize) : empty,
         };
         sides = {
           format: 'team',
-          redTeamId: red.id,
-          whiteTeamId: white.id,
+          redTeamId: red?.id ?? null,
+          whiteTeamId: white?.id ?? null,
           lineupJson: JSON.stringify(lineup),
         };
       } else {
-        if (input.redPlayerId === undefined || input.whitePlayerId === undefined) {
+        const redId = from.red ? null : (input.redPlayerId ?? null);
+        const whiteId = from.white ? null : (input.whitePlayerId ?? null);
+        if ((redId === null && !from.red) || (whiteId === null && !from.white)) {
           throw new HttpError(400, 'VALIDATION', 'Choose two players');
         }
-        const red = this.requirePlayer(input.redPlayerId);
-        const white = this.requirePlayer(input.whitePlayerId);
-        if (red.tournamentId !== t.id || white.tournamentId !== t.id) {
+        const red = redId !== null ? this.requirePlayer(redId) : null;
+        const white = whiteId !== null ? this.requirePlayer(whiteId) : null;
+        if ((red && red.tournamentId !== t.id) || (white && white.tournamentId !== t.id)) {
           throw new HttpError(400, 'VALIDATION', 'Players must belong to this tournament');
         }
         sides = {
-          redEntryId: ensureEntry(tx, division.id, red.id),
-          whiteEntryId: ensureEntry(tx, division.id, white.id),
+          redEntryId: red ? ensureEntry(tx, division.id, red.id) : null,
+          whiteEntryId: white ? ensureEntry(tx, division.id, white.id) : null,
         };
       }
       const last = tx
@@ -597,11 +614,49 @@ export class AdminService {
         })
         .returning()
         .get();
+      for (const side of ['red', 'white'] as const) {
+        const feeder = from[side];
+        if (!feeder) continue;
+        tx.update(matches)
+          .set({ nextMatchId: m.id, nextSide: side })
+          .where(eq(matches.id, feeder.id))
+          .run();
+        // A match that has already ended puts its winner in straight away.
+        advanceWinner(tx, feeder.id);
+      }
       if (input.courtId !== null) normalizeQueue(tx, input.courtId);
       return m.id;
     });
     this.opts.onChanged(input.courtId !== null ? [input.courtId] : []);
     return this.requireMatchDto(matchId);
+  }
+
+  /** An earlier match in this division whose winner can fill a side of a new match. */
+  private requireFeeder(id: number, divisionId: number) {
+    const m = this.db.select().from(matches).where(eq(matches.id, id)).get();
+    if (!m || m.divisionId !== divisionId) {
+      throw new HttpError(400, 'VALIDATION', "The earlier match must be in this match's division");
+    }
+    const name = `Match ${m.matchNumber ?? m.id}`;
+    if (m.pool !== null) {
+      throw new HttpError(
+        400,
+        'VALIDATION',
+        `${name} is a pool match, which can end in a draw, so it has no winner to move on`,
+      );
+    }
+    if (m.nextMatchId !== null) {
+      const next = this.db
+        .select({ matchNumber: matches.matchNumber, id: matches.id })
+        .from(matches)
+        .where(eq(matches.id, m.nextMatchId))
+        .get();
+      throw conflict(
+        'ALREADY_LINKED',
+        `${name}'s winner already goes on to match ${next?.matchNumber ?? next?.id ?? ''}`,
+      );
+    }
+    return m;
   }
 
   /**
@@ -747,6 +802,11 @@ export class AdminService {
       );
     }
     this.db.transaction((tx) => {
+      // Matches whose winners would have come here no longer lead anywhere.
+      tx.update(matches)
+        .set({ nextMatchId: null, nextSide: null })
+        .where(eq(matches.nextMatchId, matchId))
+        .run();
       tx.delete(matches).where(eq(matches.id, matchId)).run();
       if (m.courtId !== null) normalizeQueue(tx, m.courtId);
     });
