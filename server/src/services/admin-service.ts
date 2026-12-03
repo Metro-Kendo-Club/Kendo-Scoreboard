@@ -18,7 +18,6 @@ import {
   createTournamentSchema,
   divisionInputSchema,
   queueOrderSchema,
-  setLineupSchema,
   updateTournamentSchema,
 } from '@kendo/shared';
 import { and, asc, count, desc, eq, inArray, isNull, max, ne, or, type SQL } from 'drizzle-orm';
@@ -555,7 +554,7 @@ export class AdminService {
         }
         const red = this.requireTeam(input.redTeamId, division.id);
         const white = this.requireTeam(input.whiteTeamId, division.id);
-        // Each team fields its roster order; it can be changed per match before loading.
+        // Each team fields its roster order; members may swap after the team's first match.
         const lineup = {
           red: this.rosterIds(red.id, division.teamSize),
           white: this.rosterIds(white.id, division.teamSize),
@@ -668,43 +667,6 @@ export class AdminService {
     });
     this.opts.onChanged(input.courtId !== null ? [input.courtId] : []);
     return ids.map((id) => this.requireMatchDto(id));
-  }
-
-  /**
-   * Set who fights each position of a waiting team match. Any player in the tournament
-   * may stand in (a substitute); null leaves a position empty, a fusensho for the opponent.
-   */
-  setLineup(matchId: number, raw: unknown): AdminMatchDto {
-    const input = parse(setLineupSchema, raw);
-    const m = this.requireWaitingMatch(matchId);
-    if (m.format !== 'team' || m.divisionId === null) {
-      throw new HttpError(400, 'VALIDATION', 'Only team matches have a lineup');
-    }
-    const size = this.requireDivision(m.divisionId).teamSize;
-    if (input.red.length !== size || input.white.length !== size) {
-      throw new HttpError(400, 'VALIDATION', `The lineup must have ${size} positions per team`);
-    }
-    const ids = [...input.red, ...input.white].filter((x): x is number => x !== null);
-    if (new Set(ids).size !== ids.length) {
-      throw new HttpError(400, 'VALIDATION', 'A player can only fight once in a match');
-    }
-    if (ids.length > 0) {
-      const found = this.db
-        .select({ id: players.id })
-        .from(players)
-        .where(and(inArray(players.id, ids), eq(players.tournamentId, m.tournamentId)))
-        .all();
-      if (found.length !== ids.length) {
-        throw new HttpError(400, 'VALIDATION', 'Some players were not found in this tournament');
-      }
-    }
-    this.db
-      .update(matches)
-      .set({ lineupJson: JSON.stringify({ red: input.red, white: input.white }) })
-      .where(eq(matches.id, matchId))
-      .run();
-    this.opts.onChanged(m.courtId !== null ? [m.courtId] : []);
-    return this.requireMatchDto(matchId);
   }
 
   private requireTeam(id: number, divisionId: number) {
@@ -829,6 +791,10 @@ export class AdminService {
       throw conflict('MATCH_STARTED', 'Only matches that are still waiting can be changed here.');
     }
     return m;
+  }
+
+  getMatch(id: number): AdminMatchDto {
+    return this.requireMatchDto(id);
   }
 
   private requireMatchDto(id: number): AdminMatchDto {

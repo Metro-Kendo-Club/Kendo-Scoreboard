@@ -6,6 +6,7 @@ import type {
   ClientToServerEvents,
   CourtBoardDto,
   DivisionDto,
+  MatchLogDto,
   PlayerDto,
   ServerToClientEvents,
   TeamDto,
@@ -597,6 +598,19 @@ describe('team divisions', () => {
       name: 'Koki Tomokiyo',
       rank: '2nd Dan',
     });
+    // In its first match a team fights in its submitted order: members cannot swap.
+    const swapped = await api('PUT', `/api/matches/${m.id}/lineup`, {
+      red: [red[2], red[1], red[0], red[3], red[4]],
+      white,
+    });
+    expect(swapped.status).toBe(400);
+    expect(swapped.body).toMatchObject({
+      error: { message: expect.stringContaining('Mixed Team 1') },
+    });
+    const log = await ok<MatchLogDto>('GET', `/api/matches/${m.id}/log`);
+    expect(log.events.map((e) => e.text)).toEqual([
+      'Admin changed the lineup: Red (Mixed Team 1) jiho; White (Mixed Team 8) chuken',
+    ]);
 
     const op: Client = connect(url, { transports: ['websocket'], reconnection: false });
     clients.push(op);
@@ -695,5 +709,30 @@ describe('team divisions', () => {
       resultType: 'hikiwake',
       teamTally: { red: { wins: 0, ippon: 0 }, white: { wins: 0, ippon: 0 } },
     });
+
+    // Both teams of the first match have now finished one, so their members may swap;
+    // the third team has not, so it stays in its submitted order.
+    const finished = new Set([first.red!.teamId, first.white!.teamId]);
+    const next = pool[1]!;
+    const ids = (side: 'red' | 'white') => next.lineup![side].map((x) => x?.playerId ?? null);
+    const reversed = (side: 'red' | 'white') => ids(side).slice().reverse();
+    const [moved, kept] = finished.has(next.red!.teamId)
+      ? (['red', 'white'] as const)
+      : (['white', 'red'] as const);
+    const fresh = await api('PUT', `/api/matches/${next.id}/lineup`, {
+      [moved]: ids(moved),
+      [kept]: reversed(kept),
+    });
+    expect(fresh.status).toBe(400);
+    const swap = await ok<AdminMatchDto>('PUT', `/api/matches/${next.id}/lineup`, {
+      [moved]: reversed(moved),
+      [kept]: ids(kept),
+      note: 'Team asked to reverse its order',
+    });
+    expect(swap.lineup![moved].map((x) => x?.playerId)).toEqual(reversed(moved));
+    const log = await ok<MatchLogDto>('GET', `/api/matches/${next.id}/log`);
+    expect(log.events.at(-1)?.text).toMatch(
+      /^Admin changed the lineup: .* senpo, taisho \(Team asked to reverse its order\)$/,
+    );
   });
 });

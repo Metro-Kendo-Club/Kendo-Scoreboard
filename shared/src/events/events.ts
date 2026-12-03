@@ -33,6 +33,9 @@ const lineupMember = z.object({
 const lineupSide = z.array(lineupMember.nullable()).max(10);
 const lineupSchema = z.object({ red: lineupSide, white: lineupSide });
 
+const lineupIdsSide = z.array(z.number().int().nullable()).max(10);
+const lineupIdsSchema = z.object({ red: lineupIdsSide, white: lineupIdsSide });
+
 const entryPair = z.object({
   red: z.number().int().nullable(),
   white: z.number().int().nullable(),
@@ -81,6 +84,13 @@ export const eventPayloadSchemas = {
       kind: z.literal('players_changed'),
       before: entryPair,
       after: entryPair,
+      note: z.string().max(500),
+    }),
+    /** Team matches: player ids per position (null = empty), before and after the change. */
+    z.object({
+      kind: z.literal('lineup_changed'),
+      before: lineupIdsSchema,
+      after: lineupIdsSchema,
       note: z.string().max(500),
     }),
   ]),

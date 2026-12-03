@@ -197,11 +197,13 @@ function ResultEditor({ match, onDone }: { match: AdminMatchDto; onDone: () => v
 /**
  * Who fights each position in a team match. Starts from the team's roster order; any
  * registered player can stand in, and an empty position is a fusensho for the opponent.
+ * Until a team has finished a match, its members stay at their roster positions.
  */
 function LineupEditor({ match, onDone }: { match: AdminMatchDto; onDone: () => void }) {
   const lineup = match.lineup ?? { red: [], white: [] };
   const ids = (side: Side) => lineup[side].map((m) => (m ? String(m.playerId) : ''));
   const [draft, setDraft] = useState({ red: ids('red'), white: ids('white') });
+  const [note, setNote] = useState('');
   const [players, setPlayers] = useState<PlayerDto[] | null>(null);
   const [teams, setTeams] = useState<TeamDto[]>([]);
   const save = useAction();
@@ -221,17 +223,30 @@ function LineupEditor({ match, onDone }: { match: AdminMatchDto; onDone: () => v
     });
   }, [runLoad]);
 
+  const teamOf = (side: Side) => teams.find((t) => t.id === match[side]?.teamId);
+  /** Before its first finished match a team fights in its submitted order. */
+  const locked = (side: Side) => teamOf(side)?.finishedCount === 0;
+  const rosterPosition = (side: Side, playerId: number) =>
+    teamOf(side)?.members.find((m) => m.playerId === playerId)?.position;
+  const setSide = (side: Side, next: string[]) => setDraft({ ...draft, [side]: next });
+
   const picked = new Set([...draft.red, ...draft.white].filter(Boolean));
   const select = (side: Side, i: number) => {
-    const teamId = match[side]?.teamId;
-    const roster = new Set(teams.find((t) => t.id === teamId)?.members.map((m) => m.playerId));
+    const roster = new Set(teamOf(side)?.members.map((m) => m.playerId));
     const value = draft[side][i] ?? '';
-    const option = (p: PlayerDto) => (
-      <option key={p.id} value={p.id} disabled={picked.has(String(p.id)) && String(p.id) !== value}>
-        {p.name}
-        {p.rank ? ` (${p.rank})` : ''}
-      </option>
-    );
+    const option = (p: PlayerDto) => {
+      const elsewhere = locked(side) && roster.has(p.id) && rosterPosition(side, p.id) !== i;
+      return (
+        <option
+          key={p.id}
+          value={p.id}
+          disabled={elsewhere || (picked.has(String(p.id)) && String(p.id) !== value)}
+        >
+          {p.name}
+          {p.rank ? ` (${p.rank})` : ''}
+        </option>
+      );
+    };
     return (
       <select
         className={inputClass}
@@ -240,7 +255,7 @@ function LineupEditor({ match, onDone }: { match: AdminMatchDto; onDone: () => v
         onChange={(e) => {
           const next = draft[side].slice();
           next[i] = e.target.value;
-          setDraft({ ...draft, [side]: next });
+          setSide(side, next);
         }}
       >
         <option value="">Empty (fusensho)</option>
@@ -251,15 +266,45 @@ function LineupEditor({ match, onDone }: { match: AdminMatchDto; onDone: () => v
       </select>
     );
   };
+  const swap = (side: Side, i: number) => {
+    const next = draft[side].slice();
+    [next[i], next[i + 1]] = [next[i + 1] ?? '', next[i] ?? ''];
+    setSide(side, next);
+  };
+  const swapButton = (side: Side, i: number) =>
+    locked(side) ? (
+      <span />
+    ) : (
+      <button
+        type="button"
+        title={`Swap ${labels[i]} and ${labels[i + 1]}`}
+        aria-label={`Swap ${match[side]?.name ?? sideName(side)} ${labels[i]} and ${labels[i + 1]}`}
+        onClick={() => swap(side, i)}
+        className="justify-self-center rounded-md px-2 text-neutral-400 hover:bg-neutral-800 hover:text-neutral-100"
+      >
+        ⇅
+      </button>
+    );
+  const lockedNames = (['red', 'white'] as const)
+    .filter(locked)
+    .map((side) => match[side]?.name ?? sideName(side));
 
   return (
     <section className="flex flex-col gap-3 rounded-xl border border-neutral-800 p-3">
       <h3 className="font-semibold">Lineup</h3>
       <p className="text-sm text-neutral-400">
-        Who fights each position. Changes are possible until the match is loaded on a court.
+        Who fights each position. Changes are possible until the match is loaded on a court, and
+        each one is kept in the match history.
       </p>
+      {lockedNames.length > 0 && (
+        <p className="text-sm text-amber-300">
+          {lockedNames.join(' and ')} {lockedNames.length > 1 ? 'have' : 'has'} not finished a match
+          yet, so members stay in their submitted order. A substitute can stand in, or a position
+          can be left empty.
+        </p>
+      )}
       <ErrorText error={load.error} />
-      <div className="grid grid-cols-[auto_1fr_1fr] items-center gap-2 text-sm">
+      <div className="grid grid-cols-[auto_1fr_1fr] items-center gap-x-2 gap-y-1 text-sm">
         <span />
         <span className="font-semibold text-red-400">{match.red?.name}</span>
         <span className="font-semibold">{match.white?.name}</span>
@@ -268,9 +313,24 @@ function LineupEditor({ match, onDone }: { match: AdminMatchDto; onDone: () => v
             <span className="pr-2 text-neutral-400">{label}</span>
             {select('red', i)}
             {select('white', i)}
+            {i < labels.length - 1 && (
+              <>
+                <span />
+                {swapButton('red', i)}
+                {swapButton('white', i)}
+              </>
+            )}
           </div>
         ))}
       </div>
+      <Field label="Note (optional, kept in the match history)">
+        <input
+          className={inputClass}
+          value={note}
+          placeholder="e.g. Team asked to swap chuken and fukusho"
+          onChange={(e) => setNote(e.target.value)}
+        />
+      </Field>
       <ErrorText error={save.error} />
       <div>
         <Button
@@ -282,6 +342,7 @@ function LineupEditor({ match, onDone }: { match: AdminMatchDto; onDone: () => v
               api('PUT', `/api/matches/${match.id}/lineup`, {
                 red: toIds('red'),
                 white: toIds('white'),
+                note,
               }),
             );
             if (ok) onDone();

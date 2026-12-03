@@ -99,6 +99,11 @@ export interface TeamDto {
   members: TeamMemberDto[];
   /** Matches the team is in; teams in matches cannot be deleted. */
   matchCount: number;
+  /**
+   * Matches the team has finished. Until it has finished one, its members fight in roster
+   * order: a substitute or an empty position may replace a member, but members cannot swap.
+   */
+  finishedCount: number;
 }
 
 /** Encho settings for one match, overriding its division's (e.g. none in eliminations). */
@@ -157,6 +162,8 @@ export type CreatePool = z.input<typeof createPoolSchema>;
 export const setLineupSchema = z.object({
   red: z.array(id.nullable()).min(1).max(10),
   white: z.array(id.nullable()).min(1).max(10),
+  /** Kept in the match history with the change. */
+  note: z.string().trim().max(500).default(''),
 });
 export type SetLineup = z.input<typeof setLineupSchema>;
 export type CreateMatch = z.input<typeof createMatchSchema>;

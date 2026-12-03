@@ -1,4 +1,4 @@
-import type { Side } from '../domain/types.js';
+import { SIDES, teamPositions, type Side } from '../domain/types.js';
 import type { MatchEvent } from '../events/events.js';
 import { POINT_SYMBOLS, RESULT_LABELS, formatClock } from '../realtime/labels.js';
 import type { AdminMatchDto } from '../api/admin.js';
@@ -115,6 +115,15 @@ function describeOne(e: MatchEvent, ctx: EventContext, bySeq: Map<number, MatchE
       if (e.payload.kind === 'set_result') {
         const o = e.payload.outcome;
         return `Admin set result: ${who(ctx, o.winner)} wins${o.reason ? ` (${o.reason})` : ''}`;
+      }
+      if (e.payload.kind === 'lineup_changed') {
+        const { before, after } = e.payload;
+        const labels = teamPositions(after.red.length === 3 ? 3 : 5);
+        const changed = SIDES.flatMap((side) => {
+          const positions = labels.filter((_, i) => before[side][i] !== after[side][i]);
+          return positions.length ? [`${who(ctx, side)} ${positions.join(', ')}`] : [];
+        });
+        return `Admin changed the lineup: ${changed.join('; ')}${e.payload.note ? ` (${e.payload.note})` : ''}`;
       }
       return `Admin changed the players${e.payload.note ? ` (${e.payload.note})` : ''}`;
   }

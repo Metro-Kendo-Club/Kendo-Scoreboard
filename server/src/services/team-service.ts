@@ -47,12 +47,17 @@ export class TeamService {
       .orderBy(asc(teamMembers.position))
       .all();
     const used = new Map<number, number>();
+    const finished = new Map<number, number>();
     for (const m of this.db
-      .select({ red: matches.redTeamId, white: matches.whiteTeamId })
+      .select({ red: matches.redTeamId, white: matches.whiteTeamId, status: matches.status })
       .from(matches)
       .where(or(inArray(matches.redTeamId, ids), inArray(matches.whiteTeamId, ids)))
       .all()) {
-      for (const t of [m.red, m.white]) if (t !== null) used.set(t, (used.get(t) ?? 0) + 1);
+      for (const t of [m.red, m.white]) {
+        if (t === null) continue;
+        used.set(t, (used.get(t) ?? 0) + 1);
+        if (m.status === 'completed') finished.set(t, (finished.get(t) ?? 0) + 1);
+      }
     }
     return rows.map((t) => ({
       ...t,
@@ -60,6 +65,7 @@ export class TeamService {
         .filter((m) => m.teamId === t.id)
         .map(({ position, playerId, name, rank }) => ({ position, playerId, name, rank })),
       matchCount: used.get(t.id) ?? 0,
+      finishedCount: finished.get(t.id) ?? 0,
     }));
   }
 

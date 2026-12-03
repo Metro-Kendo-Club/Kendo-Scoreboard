@@ -54,12 +54,17 @@ export type MatchCommand =
   | { type: 'completeMatch' }
   | { type: 'adminSetResult'; outcome: Outcome; note: string }
   /** Log a change of competitors; the match row itself is updated by the server. */
-  | { type: 'adminSetPlayers'; before: EntryPair; after: EntryPair; note: string };
+  | { type: 'adminSetPlayers'; before: EntryPair; after: EntryPair; note: string }
+  /** Log a change of a team match's lineup; the match row itself is updated by the server. */
+  | { type: 'adminSetLineup'; before: LineupIds; after: LineupIds; note: string };
 
 export interface EntryPair {
   red: number | null;
   white: number | null;
 }
+
+/** Player id per position of each team, null where the position is empty. */
+export type LineupIds = Record<Side, (number | null)[]>;
 
 export type DecideErrorCode =
   | 'NOT_LOADED'
@@ -133,16 +138,17 @@ export function decide(state: MatchState, cmd: MatchCommand, now: number): Decid
     return batch.result();
   }
 
-  if (cmd.type === 'adminSetPlayers') {
+  if (cmd.type === 'adminSetPlayers' || cmd.type === 'adminSetLineup') {
+    const what = cmd.type === 'adminSetPlayers' ? 'Players' : 'The lineup';
     if (state.loaded || state.completed || state.override) {
-      return fail('MATCH_STARTED', 'Players can only be changed before the match is loaded');
+      return fail('MATCH_STARTED', `${what} can only be changed before the match is loaded`);
     }
-    batch.add('admin_edit', {
-      kind: 'players_changed',
-      before: cmd.before,
-      after: cmd.after,
-      note: cmd.note,
-    });
+    batch.add(
+      'admin_edit',
+      cmd.type === 'adminSetPlayers'
+        ? { kind: 'players_changed', before: cmd.before, after: cmd.after, note: cmd.note }
+        : { kind: 'lineup_changed', before: cmd.before, after: cmd.after, note: cmd.note },
+    );
     return batch.result();
   }
 

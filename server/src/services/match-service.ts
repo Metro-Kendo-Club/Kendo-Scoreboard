@@ -8,16 +8,25 @@ import {
   rulesConfigSchema,
   type Ack,
   type ErrorInfo,
+  type LineupIds,
   type MatchCommand,
   type MatchState,
   type OperatorCommand,
   type RulesConfig,
   type Side,
 } from '@kendo/shared';
-import { eq, isNotNull } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, or } from 'drizzle-orm';
 import type { Db, Executor } from '../db/client.js';
 import { appendMatchEvents, hasCommand, loadMatchEvents } from '../db/event-store.js';
-import { courts, divisionEntries, divisions, matches } from '../db/schema.js';
+import {
+  courts,
+  divisionEntries,
+  divisions,
+  matches,
+  players,
+  teamMembers,
+  teams,
+} from '../db/schema.js';
 import { matchState, selectMatches } from './court-queries.js';
 import { advanceWinner, hasStarted } from './advance.js';
 import { normalizeQueue } from './queue.js';
@@ -265,6 +274,93 @@ export class MatchService {
           .where(eq(matches.id, matchId))
           .run(),
     );
+  }
+
+  /**
+   * Admin: set who fights each position of a waiting team match. Any player in the
+   * tournament may stand in (a substitute); null leaves a position empty, a fusensho for
+   * the opponent. Until a team has finished a match it fights in roster order: members
+   * cannot swap places. The change is logged in the match's history.
+   */
+  adminSetLineup(matchId: number, after: LineupIds, note: string): Ack {
+    const m = this.db.select().from(matches).where(eq(matches.id, matchId)).get();
+    if (!m) return err('MATCH_NOT_FOUND', 'Match not found');
+    if (m.status !== 'scheduled' && m.status !== 'on_deck') {
+      return err('MATCH_STARTED', 'The lineup can only be changed before the match is loaded');
+    }
+    if (m.format !== 'team' || m.divisionId === null || !m.lineupJson) {
+      return err('VALIDATION', 'Only team matches have a lineup');
+    }
+    const size = this.teamSizeFor(m.divisionId);
+    if (after.red.length !== size || after.white.length !== size) {
+      return err('VALIDATION', `The lineup must have ${size} positions per team`);
+    }
+    const ids = [...after.red, ...after.white].filter((x): x is number => x !== null);
+    if (new Set(ids).size !== ids.length) {
+      return err('VALIDATION', 'A player can only fight once in a match');
+    }
+    if (ids.length > 0) {
+      const found = this.db
+        .select({ id: players.id })
+        .from(players)
+        .where(and(inArray(players.id, ids), eq(players.tournamentId, m.tournamentId)))
+        .all();
+      if (found.length !== ids.length) {
+        return err('VALIDATION', 'Some players were not found in this tournament');
+      }
+    }
+    for (const [side, teamId] of [
+      ['red', m.redTeamId],
+      ['white', m.whiteTeamId],
+    ] as const) {
+      if (teamId === null || this.hasFinishedMatch(teamId)) continue;
+      const roster = this.db
+        .select({ playerId: teamMembers.playerId, position: teamMembers.position })
+        .from(teamMembers)
+        .where(eq(teamMembers.teamId, teamId))
+        .all();
+      const moved = after[side].some((id, i) =>
+        roster.some((r) => r.playerId === id && r.position !== i),
+      );
+      if (moved) {
+        const name = this.db
+          .select({ name: teams.name })
+          .from(teams)
+          .where(eq(teams.id, teamId))
+          .get()?.name;
+        return err(
+          'VALIDATION',
+          `${name ?? 'This team'} fights in its submitted order in its first match. Members can swap places once it has finished a match.`,
+        );
+      }
+    }
+    const before = JSON.parse(m.lineupJson) as LineupIds;
+    return this.apply(
+      matchId,
+      m.courtId,
+      { type: 'adminSetLineup', before, after, note },
+      null,
+      (tx) =>
+        void tx
+          .update(matches)
+          .set({ lineupJson: JSON.stringify({ red: after.red, white: after.white }) })
+          .where(eq(matches.id, matchId))
+          .run(),
+    );
+  }
+
+  /** Whether a team has finished at least one match (any result, a hikiwake included). */
+  private hasFinishedMatch(teamId: number): boolean {
+    return !!this.db
+      .select({ id: matches.id })
+      .from(matches)
+      .where(
+        and(
+          eq(matches.status, 'completed'),
+          or(eq(matches.redTeamId, teamId), eq(matches.whiteTeamId, teamId)),
+        ),
+      )
+      .get();
   }
 
   private apply(
