@@ -279,8 +279,8 @@ export class MatchService {
   /**
    * Admin: set who fights each position of a waiting team match. Any player in the
    * tournament may stand in (a substitute); null leaves a position empty, a fusensho for
-   * the opponent. Until a team has finished a match it fights in roster order: members
-   * cannot swap places. The change is logged in the match's history.
+   * the opponent. Until a team has finished a match it fights exactly as on its team
+   * sheet: no swaps, substitutes or emptied positions. Changes are logged in the history.
    */
   adminSetLineup(matchId: number, after: LineupIds, note: string): Ack {
     const m = this.db.select().from(matches).where(eq(matches.id, matchId)).get();
@@ -319,10 +319,11 @@ export class MatchService {
         .from(teamMembers)
         .where(eq(teamMembers.teamId, teamId))
         .all();
-      const moved = after[side].some((id, i) =>
-        roster.some((r) => r.playerId === id && r.position !== i),
+      const sheet = Array.from(
+        { length: size },
+        (_, i) => roster.find((r) => r.position === i)?.playerId ?? null,
       );
-      if (moved) {
+      if (after[side].some((id, i) => id !== sheet[i])) {
         const name = this.db
           .select({ name: teams.name })
           .from(teams)
@@ -330,7 +331,7 @@ export class MatchService {
           .get()?.name;
         return err(
           'VALIDATION',
-          `${name ?? 'This team'} fights in its submitted order in its first match. Members can swap places once it has finished a match.`,
+          `${name ?? 'This team'} fights its first match as submitted on its team sheet. Its lineup can change once it has finished a match.`,
         );
       }
     }

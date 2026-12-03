@@ -100,8 +100,8 @@ export interface TeamDto {
   /** Matches the team is in; teams in matches cannot be deleted. */
   matchCount: number;
   /**
-   * Matches the team has finished. Until it has finished one, its members fight in roster
-   * order: a substitute or an empty position may replace a member, but members cannot swap.
+   * Matches the team has finished. Until it has finished one, it fights exactly as on its
+   * team sheet: no swaps, substitutes or emptied positions.
    */
   finishedCount: number;
 }

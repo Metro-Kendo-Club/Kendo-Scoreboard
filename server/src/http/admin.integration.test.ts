@@ -574,7 +574,8 @@ describe('team divisions', () => {
     ]);
     expect(m.lineup!.white[2]).toBeNull();
 
-    // Swap in a substitute for Team 8's chuken, and leave Team 1's jiho empty.
+    // In its first match a team fights exactly as on its team sheet: no swaps, no
+    // substitutes and no emptied positions.
     const sub = await ok<PlayerDto>('POST', '/api/players', {
       name: 'Koki Tomokiyo',
       rank: '2nd Dan',
@@ -582,9 +583,7 @@ describe('team divisions', () => {
     const ids = (l: typeof m.lineup, side: 'red' | 'white') =>
       l![side].map((x) => x?.playerId ?? null);
     const red = ids(m.lineup, 'red');
-    red[1] = null;
     const white = ids(m.lineup, 'white');
-    white[2] = sub.id;
     const dup = await api('PUT', `/api/matches/${m.id}/lineup`, {
       red,
       white: [...white.slice(0, 4), red[0]],
@@ -592,25 +591,16 @@ describe('team divisions', () => {
     expect(dup.status).toBe(400);
     const short = await api('PUT', `/api/matches/${m.id}/lineup`, { red: red.slice(0, 3), white });
     expect(short.status).toBe(400);
-    const edited = await ok<AdminMatchDto>('PUT', `/api/matches/${m.id}/lineup`, { red, white });
-    expect(edited.lineup!.white[2]).toEqual({
-      playerId: sub.id,
-      name: 'Koki Tomokiyo',
-      rank: '2nd Dan',
-    });
-    // In its first match a team fights in its submitted order: members cannot swap.
-    const swapped = await api('PUT', `/api/matches/${m.id}/lineup`, {
-      red: [red[2], red[1], red[0], red[3], red[4]],
-      white,
-    });
-    expect(swapped.status).toBe(400);
-    expect(swapped.body).toMatchObject({
-      error: { message: expect.stringContaining('Mixed Team 1') },
-    });
-    const log = await ok<MatchLogDto>('GET', `/api/matches/${m.id}/log`);
-    expect(log.events.map((e) => e.text)).toEqual([
-      'Admin changed the lineup: Red (Mixed Team 1) jiho; White (Mixed Team 8) chuken',
-    ]);
+    for (const lineup of [
+      { red: [red[2], red[1], red[0], red[3], red[4]], white },
+      { red, white: [...white.slice(0, 2), sub.id, ...white.slice(3)] },
+      { red: [red[0], null, ...red.slice(2)], white },
+    ]) {
+      const res = await api('PUT', `/api/matches/${m.id}/lineup`, lineup);
+      expect(res.status).toBe(400);
+      expect(res.body).toMatchObject({ error: { message: expect.stringContaining('team sheet') } });
+    }
+    expect((await ok<MatchLogDto>('GET', `/api/matches/${m.id}/log`)).events).toEqual([]);
 
     const op: Client = connect(url, { transports: ['websocket'], reconnection: false });
     clients.push(op);
@@ -628,10 +618,10 @@ describe('team divisions', () => {
       enchoTimeMs: 60_000,
       matchTimeMs: 180_000,
     });
-    expect(state?.lineup?.white[2]?.name).toBe('Koki Tomokiyo');
-    // Team 1's empty jiho is a fusensho for Team 8.
-    expect(state?.bouts[1]?.result).toEqual({
-      winner: 'white',
+    expect(state?.lineup?.red[2]?.name).toBe('Kurt Alvarez');
+    // Team 8's empty chuken is a fusensho for Team 1.
+    expect(state?.bouts[2]?.result).toEqual({
+      winner: 'red',
       resultType: 'forfeit',
       reason: 'Fusensho',
     });
@@ -683,18 +673,28 @@ describe('team divisions', () => {
     const again = await api('POST', '/api/pools', { divisionId: div.id, name: 'Pool A', teamIds });
     expect(again.status).toBe(409);
 
-    // Nobody shows up on either side: every bout is hikiwake, so the pool match is drawn.
+    // Every bout ends at time with no points: hikiwake, so the pool match is drawn.
     const first = pool[0]!;
-    await ok('PUT', `/api/matches/${first.id}/lineup`, {
-      red: [null, null, null],
-      white: [null, null, null],
-    });
     const op: Client = connect(url, { transports: ['websocket'], reconnection: false });
     clients.push(op);
     await op.emitWithAck('court:join', { courtNumber: 1, role: 'operator' });
     expect(
       await op.emitWithAck('match:load', { matchId: first.id, clientCmdId: 'load-pool-0001' }),
     ).toMatchObject({ ok: true });
+    for (let bout = 0; bout < 3; bout++) {
+      for (const cmd of [
+        { type: 'setTime', ms: 0 },
+        { type: 'completeBout', draw: true },
+      ] as const) {
+        expect(
+          await op.emitWithAck('match:command', {
+            ...cmd,
+            matchId: first.id,
+            clientCmdId: `pool-${bout}-${cmd.type}`,
+          }),
+        ).toMatchObject({ ok: true });
+      }
+    }
     expect(
       await op.emitWithAck('match:command', {
         type: 'completeMatch',
@@ -710,8 +710,8 @@ describe('team divisions', () => {
       teamTally: { red: { wins: 0, ippon: 0 }, white: { wins: 0, ippon: 0 } },
     });
 
-    // Both teams of the first match have now finished one, so their members may swap;
-    // the third team has not, so it stays in its submitted order.
+    // Both teams of the first match have now finished one, so their lineups may change:
+    // swaps and substitutes. The third team has not, so it fights as on its team sheet.
     const finished = new Set([first.red!.teamId, first.white!.teamId]);
     const next = pool[1]!;
     const ids = (side: 'red' | 'white') => next.lineup![side].map((x) => x?.playerId ?? null);
@@ -719,20 +719,25 @@ describe('team divisions', () => {
     const [moved, kept] = finished.has(next.red!.teamId)
       ? (['red', 'white'] as const)
       : (['white', 'red'] as const);
-    const fresh = await api('PUT', `/api/matches/${next.id}/lineup`, {
-      [moved]: ids(moved),
-      [kept]: reversed(kept),
-    });
-    expect(fresh.status).toBe(400);
+    const sub = await ok<PlayerDto>('POST', '/api/players', { name: 'Jon Sub' });
+    for (const lineup of [
+      { [moved]: ids(moved), [kept]: reversed(kept) },
+      { [moved]: ids(moved), [kept]: [sub.id, ...ids(kept).slice(1)] },
+    ]) {
+      expect((await api('PUT', `/api/matches/${next.id}/lineup`, lineup)).status).toBe(400);
+    }
+    const [a, , c] = reversed(moved);
     const swap = await ok<AdminMatchDto>('PUT', `/api/matches/${next.id}/lineup`, {
-      [moved]: reversed(moved),
+      [moved]: [a, sub.id, c],
       [kept]: ids(kept),
       note: 'Team asked to reverse its order',
     });
-    expect(swap.lineup![moved].map((x) => x?.playerId)).toEqual(reversed(moved));
+    expect(swap.lineup![moved].map((x) => x?.playerId)).toEqual([a, sub.id, c]);
     const log = await ok<MatchLogDto>('GET', `/api/matches/${next.id}/log`);
-    expect(log.events.at(-1)?.text).toMatch(
-      /^Admin changed the lineup: .* senpo, taisho \(Team asked to reverse its order\)$/,
-    );
+    expect(log.events.map((e) => e.text)).toEqual([
+      expect.stringMatching(
+        /^Admin changed the lineup: (Red|White) \(\w+\) senpo, chuken, taisho \(Team asked to reverse its order\)$/,
+      ),
+    ]);
   });
 });

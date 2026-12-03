@@ -197,7 +197,7 @@ function ResultEditor({ match, onDone }: { match: AdminMatchDto; onDone: () => v
 /**
  * Who fights each position in a team match. Starts from the team's roster order; any
  * registered player can stand in, and an empty position is a fusensho for the opponent.
- * Until a team has finished a match, its members stay at their roster positions.
+ * Until a team has finished a match, it fights exactly as on its team sheet.
  */
 function LineupEditor({ match, onDone }: { match: AdminMatchDto; onDone: () => void }) {
   const lineup = match.lineup ?? { red: [], white: [] };
@@ -224,32 +224,30 @@ function LineupEditor({ match, onDone }: { match: AdminMatchDto; onDone: () => v
   }, [runLoad]);
 
   const teamOf = (side: Side) => teams.find((t) => t.id === match[side]?.teamId);
-  /** Before its first finished match a team fights in its submitted order. */
+  /** Before its first finished match a team fights exactly as on its team sheet. */
   const locked = (side: Side) => teamOf(side)?.finishedCount === 0;
-  const rosterPosition = (side: Side, playerId: number) =>
-    teamOf(side)?.members.find((m) => m.playerId === playerId)?.position;
+  const sheet = (side: Side) =>
+    labels.map((_, i) =>
+      String(teamOf(side)?.members.find((m) => m.position === i)?.playerId ?? ''),
+    );
+  /** What is shown and saved: the team sheet for a locked team, else the edited lineup. */
+  const current = (side: Side) => (locked(side) ? sheet(side) : draft[side]);
   const setSide = (side: Side, next: string[]) => setDraft({ ...draft, [side]: next });
 
-  const picked = new Set([...draft.red, ...draft.white].filter(Boolean));
+  const picked = new Set([...current('red'), ...current('white')].filter(Boolean));
   const select = (side: Side, i: number) => {
     const roster = new Set(teamOf(side)?.members.map((m) => m.playerId));
-    const value = draft[side][i] ?? '';
-    const option = (p: PlayerDto) => {
-      const elsewhere = locked(side) && roster.has(p.id) && rosterPosition(side, p.id) !== i;
-      return (
-        <option
-          key={p.id}
-          value={p.id}
-          disabled={elsewhere || (picked.has(String(p.id)) && String(p.id) !== value)}
-        >
-          {p.name}
-          {p.rank ? ` (${p.rank})` : ''}
-        </option>
-      );
-    };
+    const value = current(side)[i] ?? '';
+    const option = (p: PlayerDto) => (
+      <option key={p.id} value={p.id} disabled={picked.has(String(p.id)) && String(p.id) !== value}>
+        {p.name}
+        {p.rank ? ` (${p.rank})` : ''}
+      </option>
+    );
     return (
       <select
-        className={inputClass}
+        className={`${inputClass} disabled:opacity-70`}
+        disabled={locked(side)}
         aria-label={`${match[side]?.name ?? sideName(side)} ${labels[i]}`}
         value={value}
         onChange={(e) => {
@@ -299,8 +297,8 @@ function LineupEditor({ match, onDone }: { match: AdminMatchDto; onDone: () => v
       {lockedNames.length > 0 && (
         <p className="text-sm text-amber-300">
           {lockedNames.join(' and ')} {lockedNames.length > 1 ? 'have' : 'has'} not finished a match
-          yet, so members stay in their submitted order. A substitute can stand in, or a position
-          can be left empty.
+          yet, so {lockedNames.length > 1 ? 'they fight' : 'it fights'} as submitted on the team
+          sheet. Swaps and substitutes are possible from the next match.
         </p>
       )}
       <ErrorText error={load.error} />
@@ -335,9 +333,9 @@ function LineupEditor({ match, onDone }: { match: AdminMatchDto; onDone: () => v
       <div>
         <Button
           tone="primary"
-          disabled={save.pending || players === null}
+          disabled={save.pending || players === null || (locked('red') && locked('white'))}
           onClick={async () => {
-            const toIds = (side: Side) => draft[side].map((v) => (v ? Number(v) : null));
+            const toIds = (side: Side) => current(side).map((v) => (v ? Number(v) : null));
             const ok = await save.run(() =>
               api('PUT', `/api/matches/${match.id}/lineup`, {
                 red: toIds('red'),
