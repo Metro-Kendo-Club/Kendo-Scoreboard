@@ -124,7 +124,7 @@ function CourtCard({ entry, courts }: { entry: CourtBoardDto; courts: CourtInfo[
         <span className="flex size-11 items-center justify-center rounded-xl bg-neutral-800 text-xl font-bold text-white ring-1 ring-neutral-700">
           {courtLetter(n)}
         </span>
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 grow">
           <h2 className="font-semibold text-white">Court {courtLetter(n)}</h2>
           <Badge tone={status.tone} pulse={status.pulse ?? false}>
             {status.label}
@@ -208,15 +208,17 @@ function CourtCard({ entry, courts }: { entry: CourtBoardDto; courts: CourtInfo[
                 key={m.id}
                 className="flex flex-wrap items-center gap-3 rounded-xl bg-neutral-950/60 px-3 py-2.5 ring-1 ring-neutral-800"
               >
-                <span
-                  className={`flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
-                    i === 0 ? 'bg-sky-500/20 text-sky-200' : 'bg-neutral-800 text-neutral-400'
-                  }`}
-                  title={i === 0 ? 'Next up' : undefined}
-                >
-                  {i + 1}
-                </span>
-                <QueueText match={m} />
+                <div className="flex min-w-0 grow items-center gap-3">
+                  <span
+                    className={`flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
+                      i === 0 ? 'bg-sky-500/20 text-sky-200' : 'bg-neutral-800 text-neutral-400'
+                    }`}
+                    title={i === 0 ? 'Next up' : undefined}
+                  >
+                    {i + 1}
+                  </span>
+                  <QueueText match={m} />
+                </div>
                 <div className="flex items-center gap-1">
                   <IconButton
                     label="Move up"
@@ -331,18 +333,18 @@ function Matchup({ red, white }: { red: CompetitorInfo | null; white: Competitor
         isRed ? 'border-aka bg-aka/15' : 'border-neutral-200 bg-white/5'
       }`}
     >
-      <p className={`truncate font-semibold ${c ? 'text-white' : 'text-neutral-500'}`}>
+      <p className={`font-semibold wrap-break-word ${c ? 'text-white' : 'text-neutral-500'}`}>
         {c?.name ?? 'TBD'}
       </p>
-      <p className="truncate text-xs text-neutral-400">
+      <p className="text-xs wrap-break-word text-neutral-400">
         {c?.dojo || (isRed ? 'Red · aka' : 'White · shiro')}
       </p>
     </div>
   );
   return (
-    <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+    <div className="grid grid-cols-1 items-center gap-2 sm:grid-cols-[1fr_auto_1fr]">
       {side(red, true)}
-      <span className="text-xs font-semibold text-neutral-500">vs</span>
+      <span className="text-center text-xs font-semibold text-neutral-500">vs</span>
       {side(white, false)}
     </div>
   );
@@ -351,12 +353,12 @@ function Matchup({ red, white }: { red: CompetitorInfo | null; white: Competitor
 function QueueText({ match: m }: { match: MatchSummary }) {
   return (
     <div className="min-w-0 flex-1">
-      <p className="truncate text-sm">
+      <p className="text-sm wrap-break-word">
         <span className="font-semibold text-red-300">{m.red?.name ?? 'TBD'}</span>
         <span className="text-neutral-500"> vs </span>
         <span className="font-semibold text-white">{m.white?.name ?? 'TBD'}</span>
       </p>
-      <p className="truncate text-xs text-neutral-500">
+      <p className="text-xs wrap-break-word text-neutral-500">
         {m.matchNumber !== null && `Match ${m.matchNumber}`}
         {m.divisionName && ` · ${m.divisionName}`}
         {m.roundLabel && ` · ${m.roundLabel}`}

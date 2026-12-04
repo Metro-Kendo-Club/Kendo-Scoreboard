@@ -175,12 +175,12 @@ function PlayerRow({
   const del = useAction();
   return (
     <li className="flex flex-wrap items-center gap-3 py-2">
-      <div className="min-w-0 flex-1">
-        <p className="truncate font-semibold">
+      <div className="min-w-0 grow">
+        <p className="font-semibold wrap-break-word">
           {player.name}
           {player.rank && <span className="ml-2 text-sm text-neutral-400">{player.rank}</span>}
         </p>
-        <p className="truncate text-sm text-neutral-400">
+        <p className="text-sm wrap-break-word text-neutral-400">
           {player.dojo || 'No dojo'}
           {player.matchCount > 0 &&
             ` · ${player.matchCount} match${player.matchCount > 1 ? 'es' : ''}`}
@@ -188,26 +188,28 @@ function PlayerRow({
         </p>
       </div>
       <ErrorText error={del.error} />
-      <Button size="sm" onClick={onHistory}>
-        History
-      </Button>
-      <Button size="sm" onClick={onEdit}>
-        Edit
-      </Button>
-      <Button
-        size="sm"
-        tone="ghost"
-        disabled={del.pending || player.matchCount > 0}
-        title={
-          player.matchCount > 0 ? 'In a match; delete the match first' : `Delete ${player.name}`
-        }
-        onClick={() =>
-          window.confirm(`Delete ${player.name}?`) &&
-          del.run(() => api('DELETE', `/api/players/${player.id}`))
-        }
-      >
-        Delete
-      </Button>
+      <div className="flex gap-3">
+        <Button size="sm" onClick={onHistory}>
+          History
+        </Button>
+        <Button size="sm" onClick={onEdit}>
+          Edit
+        </Button>
+        <Button
+          size="sm"
+          tone="ghost"
+          disabled={del.pending || player.matchCount > 0}
+          title={
+            player.matchCount > 0 ? 'In a match; delete the match first' : `Delete ${player.name}`
+          }
+          onClick={() =>
+            window.confirm(`Delete ${player.name}?`) &&
+            del.run(() => api('DELETE', `/api/players/${player.id}`))
+          }
+        >
+          Delete
+        </Button>
+      </div>
     </li>
   );
 }

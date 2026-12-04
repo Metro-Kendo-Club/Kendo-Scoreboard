@@ -417,8 +417,8 @@ function EntrantsCard({
                     onChange={(ev) => setSeedDraft({ ...seedDraft, [e.id]: ev.target.value })}
                   />
                   <div className="min-w-0 flex-1">
-                    <p className="truncate font-semibold">{e.name}</p>
-                    <p className="truncate text-xs text-neutral-400">{e.dojo}</p>
+                    <p className="font-semibold wrap-break-word">{e.name}</p>
+                    <p className="text-xs wrap-break-word text-neutral-400">{e.dojo}</p>
                   </div>
                   {!team && (
                     <Button
@@ -511,8 +511,10 @@ function EntrantsCard({
                           setPicked(next);
                         }}
                       />
-                      <span className="flex-1 truncate">{p.name}</span>
-                      <span className="truncate text-xs text-neutral-400">{p.dojo}</span>
+                      <span className="min-w-0 flex-1 wrap-break-word">{p.name}</span>
+                      <span className="min-w-0 text-right text-xs wrap-break-word text-neutral-400">
+                        {p.dojo}
+                      </span>
                     </label>
                   </li>
                 ))}
@@ -633,7 +635,10 @@ function NotCreated({ feeders }: { feeders: [AdminMatchDto | null, AdminMatchDto
     return (
       <div className="flex items-center gap-2 px-2 py-1">
         <span className="size-2 rounded-full bg-neutral-700" />
-        <span className={`flex-1 truncate ${winner ? '' : 'text-neutral-500'}`}>
+        <span
+          className={`flex-1 truncate ${winner ? '' : 'text-neutral-500'}`}
+          title={winner?.name}
+        >
           {winner?.name ?? (f?.matchNumber != null ? `Winner of #${f.matchNumber}` : 'TBD')}
         </span>
       </div>
@@ -664,7 +669,7 @@ function BracketMatch({
     return (
       <div className={`flex items-center gap-2 px-2 py-1 ${won ? 'font-bold' : ''}`}>
         <span className={`size-2 rounded-full ${side === 'red' ? 'bg-aka' : 'bg-neutral-200'}`} />
-        <span className={`flex-1 truncate ${c ? '' : 'text-neutral-500'}`}>
+        <span className={`flex-1 truncate ${c ? '' : 'text-neutral-500'}`} title={c?.name}>
           {c?.name ??
             (bye
               ? 'bye'
@@ -701,7 +706,10 @@ function BracketMatch({
       }`}
     >
       <div className="flex justify-between border-b border-neutral-800 px-2 py-0.5 text-xs text-neutral-400">
-        <span className="truncate">
+        <span
+          className="truncate"
+          title={m.bracketId === null && m.roundLabel ? m.roundLabel : undefined}
+        >
           {m.matchNumber !== null ? `#${m.matchNumber}` : ''}
           {m.bracketId === null && m.roundLabel ? ` · ${m.roundLabel}` : ''}
         </span>

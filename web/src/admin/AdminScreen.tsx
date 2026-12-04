@@ -221,7 +221,9 @@ function Admin() {
             </button>
           )}
           <div className="min-w-0 flex-1">
-            <p className="truncate text-xs text-neutral-400">{t?.name ?? 'Kendo Scoreboard'}</p>
+            <p className="text-xs wrap-break-word text-neutral-400">
+              {t?.name ?? 'Kendo Scoreboard'}
+            </p>
             <p className="truncate font-semibold">{t ? LABELS[tab] : 'Welcome'}</p>
           </div>
           <span
@@ -308,7 +310,7 @@ function Brand({ name }: { name: string | null }) {
         <span className="block text-xs font-medium tracking-wide text-neutral-400">
           Kendo Scoreboard
         </span>
-        <span className="block truncate font-semibold text-white">{name ?? 'Admin'}</span>
+        <span className="block font-semibold wrap-break-word text-white">{name ?? 'Admin'}</span>
       </span>
     </a>
   );
