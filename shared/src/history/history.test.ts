@@ -31,6 +31,7 @@ describe('scoreSummary', () => {
       hansoku: { red: 2, white: 0 },
       encho: false,
       firstSide: 'red',
+      fusensho: { red: 0, white: 0 },
     });
     // Red's men was the match's first point, so it alone is circled.
     expect(formatScore(s)).toBe('Ⓜ K – H');
@@ -153,5 +154,26 @@ describe('teamSummary', () => {
     expect(t?.bouts[1]).toMatchObject({ winner: null, finished: true, endMark: '×' });
     expect(t?.bouts[2]).toMatchObject({ winner: null, finished: false, endMark: null });
     expect(t && formatTeamTally(t)).toBe('1–0 wins · 2–1 ippon');
+  });
+
+  it('gives a fusensho two empty circles on the winning side only', () => {
+    const h = new MatchHarness({}, false);
+    const m = (playerId: number, name: string) => ({ playerId, name, rank: null });
+    h.ok({
+      type: 'load',
+      rules: { ...DEFAULT_RULES, enchoEnabled: false },
+      courtId: 1,
+      format: 'team',
+      boutCount: 3,
+      lineup: { red: [m(1, 'A'), m(2, 'B'), m(3, 'C')], white: [m(4, 'X'), null, m(6, 'Z')] },
+    });
+    const chuken = teamSummary(h.state)!.bouts[1]!;
+    expect(chuken.endMark).toBe('Fusensho');
+    expect(scoreMarks(chuken.score, 'red')).toEqual([
+      { symbol: '', first: true },
+      { symbol: '', first: true },
+    ]);
+    expect(scoreMarks(chuken.score, 'white')).toEqual([]);
+    expect(formatScore(chuken.score)).toBe('○ ○ – ·');
   });
 });

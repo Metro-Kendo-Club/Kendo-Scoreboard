@@ -191,6 +191,12 @@ export function endMark(result: BoutResult): string {
   }
 }
 
+/** Empty circles per side for a fusensho, as on the paper sheet: the winner's `pointsToWin` ippon. */
+export function fusenshoCircles(bout: BoutState, pointsToWin: number): Record<Side, number> {
+  const w = bout.result?.reason === 'Fusensho' ? bout.result.winner : null;
+  return { red: w === 'red' ? pointsToWin : 0, white: w === 'white' ? pointsToWin : 0 };
+}
+
 /** A side's points in order. `bout.points` is chronological, so its head is the first point. */
 const pointViews = (bout: BoutState, side: Side): PointView[] => {
   const firstSeq = bout.points[0]?.seq;
@@ -221,11 +227,7 @@ function teamView(state: MatchState, bout: BoutState, completed: boolean): TeamV
       endMark: result ? endMark(result) : null,
       active: !completed && i === state.activeBout,
       encho: !b.daihyosen && b.phase === 'encho',
-      fusensho: {
-        red: result?.reason === 'Fusensho' && result.winner === 'red' ? state.rules.pointsToWin : 0,
-        white:
-          result?.reason === 'Fusensho' && result.winner === 'white' ? state.rules.pointsToWin : 0,
-      },
+      fusensho: fusenshoCircles(b, state.rules.pointsToWin),
     };
   };
   const rows = state.bouts.map(toRow);

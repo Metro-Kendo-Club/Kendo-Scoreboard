@@ -13,7 +13,7 @@ import type { CompetitorInfo } from '../realtime/protocol.js';
 import { undoneSeqs } from '../reducer/project.js';
 import { activeBout, teamScore, type TeamTally } from '../reducer/selectors.js';
 import type { BoutState, MatchState } from '../reducer/state.js';
-import { endMark } from '../realtime/view-model.js';
+import { endMark, fusenshoCircles } from '../realtime/view-model.js';
 
 export interface ScoreSummary {
   red: string[];
@@ -25,16 +25,18 @@ export interface ScoreSummary {
    * circle. Absent in summaries made before this was tracked.
    */
   firstSide?: Side | null;
+  /** Team bouts: empty circles per side for a fusensho. Absent in older summaries. */
+  fusensho?: Record<Side, number>;
 }
 
 /** Point symbols per side, e.g. red ["M", "K"], white ["D"], for history and reports. */
 export function scoreSummary(state: MatchState): ScoreSummary | null {
   const bout = activeBout(state);
   if (!state.loaded || !bout) return null;
-  return boutScore(bout);
+  return boutScore(bout, state.rules.pointsToWin);
 }
 
-function boutScore(bout: BoutState): ScoreSummary {
+function boutScore(bout: BoutState, pointsToWin: number): ScoreSummary {
   const symbols = (side: Side) =>
     bout.points.filter((p) => p.side === side).map((p) => POINT_SYMBOLS[p.kind]);
   return {
@@ -44,6 +46,7 @@ function boutScore(bout: BoutState): ScoreSummary {
     encho: bout.phase === 'encho',
     // Points are chronological, so the first one decides which symbol is circled.
     firstSide: bout.points[0]?.side ?? null,
+    fusensho: fusenshoCircles(bout, pointsToWin),
   };
 }
 
@@ -76,7 +79,7 @@ export function teamSummary(state: MatchState): TeamMatchSummary | null {
       label: b.daihyosen ? 'Daihyosen' : (labels[i] ?? `Bout ${i + 1}`),
       red: b.daihyosen ? (b.representatives?.red ?? null) : (state.lineup?.red[i] ?? null),
       white: b.daihyosen ? (b.representatives?.white ?? null) : (state.lineup?.white[i] ?? null),
-      score: boutScore(b),
+      score: boutScore(b, state.rules.pointsToWin),
       winner: b.result?.winner ?? null,
       finished: Boolean(b.result),
       endMark: b.result ? endMark(b.result) : null,
@@ -99,22 +102,33 @@ export function formatTeamTally(team: TeamMatchSummary): string {
 
 export interface ScoreMark {
   symbol: string;
-  /** The match's first point: drawn circled. */
+  /** Drawn circled: the match's first point, or an empty fusensho circle (symbol ''). */
   first: boolean;
 }
 
-/** A side's marks with the circled first point flagged, for renderers that draw circles. */
+/**
+ * A side's marks with the circled first point flagged, for renderers that draw circles.
+ * A fusensho adds empty circles, as on the paper sheet.
+ */
 export function scoreMarks(score: ScoreSummary, side: Side): ScoreMark[] {
-  return score[side].map((symbol, i) => ({ symbol, first: i === 0 && score.firstSide === side }));
+  const points = score[side].map((symbol, i) => ({
+    symbol,
+    first: i === 0 && score.firstSide === side,
+  }));
+  const empty = Array.from({ length: score.fusensho?.[side] ?? 0 }, () => ({
+    symbol: '',
+    first: true,
+  }));
+  return [...points, ...empty];
 }
 
 /** Unicode circled letters, for places that can only hold text (CSV, plain strings). */
 const CIRCLED: Record<string, string> = { M: 'Ⓜ', K: 'Ⓚ', D: 'Ⓓ', T: 'Ⓣ', H: 'Ⓗ' };
 
-/** A side's points as text, e.g. "Ⓜ K"; the first point of the match is circled. */
+/** A side's points as text, e.g. "Ⓜ K", or "○ ○" for a fusensho; the first point is circled. */
 export function formatSideScore(score: ScoreSummary, side: Side): string {
   return scoreMarks(score, side)
-    .map((m) => (m.first ? (CIRCLED[m.symbol] ?? m.symbol) : m.symbol))
+    .map((m) => (m.symbol === '' ? '○' : m.first ? (CIRCLED[m.symbol] ?? m.symbol) : m.symbol))
     .join(' ');
 }
 
