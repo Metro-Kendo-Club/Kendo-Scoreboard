@@ -260,14 +260,11 @@ export function Modal({
   children: ReactNode;
 }) {
   return (
-    <div
-      className="fixed inset-0 z-20 flex items-center justify-center overflow-y-auto bg-black/70 p-4"
-      onClick={onClose}
-    >
+    <div className="fixed inset-0 z-20 flex overflow-y-auto bg-black/70 p-4" onClick={onClose}>
       <div
         role="dialog"
         aria-label={title}
-        className="flex w-full max-w-xl flex-col gap-4 rounded-2xl border border-neutral-800 bg-neutral-900 p-5 text-left whitespace-normal"
+        className="m-auto flex w-full max-w-xl flex-col gap-4 rounded-2xl border border-neutral-800 bg-neutral-900 p-5 text-left whitespace-normal"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-4">

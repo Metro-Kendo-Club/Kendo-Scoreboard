@@ -1038,14 +1038,11 @@ function Modal({
   onCancel: () => void;
 }) {
   return (
-    <div
-      className="fixed inset-0 z-10 flex items-center justify-center bg-black/70 p-4"
-      onClick={onCancel}
-    >
+    <div className="fixed inset-0 z-10 flex overflow-y-auto bg-black/70 p-4" onClick={onCancel}>
       <div
         role="dialog"
         aria-label={title}
-        className="flex w-full max-w-lg flex-col gap-4 rounded-2xl bg-neutral-900 p-5"
+        className="m-auto flex w-full max-w-lg flex-col gap-4 rounded-2xl bg-neutral-900 p-5"
         onClick={(e) => e.stopPropagation()}
       >
         <h2 className="text-2xl font-bold">{title}</h2>
