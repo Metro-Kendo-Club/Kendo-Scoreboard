@@ -221,9 +221,10 @@ export class TeamService {
 }
 
 /**
- * The tournament's player with this name: an exact name match with no dojo first, then
- * the only player of that name at any dojo. Otherwise a new player. The roster's rank
- * wins over a stored one, since the roster is the latest word.
+ * The tournament's player with this name. With a dojo: that name at that dojo, else the
+ * same name registered without a dojo (which takes the dojo). Without one: an exact name
+ * match with no dojo first, then the only player of that name at any dojo. Otherwise a
+ * new player. The roster's rank wins over a stored one, since the roster is the latest word.
  */
 function findOrCreatePlayer(
   tx: Executor,
@@ -232,25 +233,38 @@ function findOrCreatePlayer(
   onCreated: () => void,
 ): number {
   // Keys are "name|dojo", so every player of this name starts with the no-dojo key.
-  const key = playerKey(member.name, '');
+  const noDojoKey = playerKey(member.name, '');
+  const key = member.dojo ? playerKey(member.name, member.dojo) : noDojoKey;
   const candidates = tx
     .select({ id: players.id, key: players.normalizedKey, rank: players.rank })
     .from(players)
     .where(eq(players.tournamentId, tournamentId))
     .all()
-    .filter((p) => p.key.startsWith(key));
-  const match =
-    candidates.find((p) => p.key === key) ?? (candidates.length === 1 ? candidates[0] : undefined);
+    .filter((p) => p.key.startsWith(noDojoKey));
+  const match = member.dojo
+    ? (candidates.find((p) => p.key === key) ?? candidates.find((p) => p.key === noDojoKey))
+    : (candidates.find((p) => p.key === key) ??
+      (candidates.length === 1 ? candidates[0] : undefined));
   if (match) {
-    if (member.rank && member.rank !== match.rank) {
-      tx.update(players).set({ rank: member.rank }).where(eq(players.id, match.id)).run();
+    const changes = {
+      ...(member.rank && member.rank !== match.rank && { rank: member.rank }),
+      ...(member.dojo && match.key !== key && { dojo: member.dojo, normalizedKey: key }),
+    };
+    if (Object.keys(changes).length > 0) {
+      tx.update(players).set(changes).where(eq(players.id, match.id)).run();
     }
     return match.id;
   }
   onCreated();
   return tx
     .insert(players)
-    .values({ tournamentId, name: member.name, dojo: '', rank: member.rank, normalizedKey: key })
+    .values({
+      tournamentId,
+      name: member.name,
+      dojo: member.dojo ?? '',
+      rank: member.rank,
+      normalizedKey: key,
+    })
     .returning()
     .get().id;
 }

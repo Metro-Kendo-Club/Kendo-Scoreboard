@@ -224,7 +224,7 @@ function RosterPaste({ division, labels }: { division: DivisionDto; labels: stri
   return (
     <Card
       title="Import many teams (CSV)"
-      subtitle={`One team per row: Team, ${labels.join(', ')}. Choose a CSV file or paste rows from a spreadsheet. A team already listed gets its roster replaced; new player names are registered.`}
+      subtitle={`One team per row: Team, ${labels.join(', ')}, each player as \u201cName (Rank)\u201d. Or one player per row under a header of Team, Position, Name, Dojo, Rank (dojo and rank optional; position as ${labels[0]} or 1). Choose a CSV file or paste rows from a spreadsheet. A team already listed gets its roster replaced; new player names are registered.`}
     >
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
@@ -341,7 +341,10 @@ function RosterPaste({ division, labels }: { division: DivisionDto; labels: stri
                   </p>
                   <p className="text-neutral-400">
                     {t.members
-                      .map((m, i) => `${labels[i]}: ${memberText(m) || '(empty)'}`)
+                      .map(
+                        (m, i) =>
+                          `${labels[i]}: ${memberText(m) || '(empty)'}${m?.dojo ? `, ${m.dojo}` : ''}`,
+                      )
                       .join(' · ')}
                   </p>
                 </li>

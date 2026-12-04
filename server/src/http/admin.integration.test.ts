@@ -459,6 +459,34 @@ describe('team divisions', () => {
     ]);
   });
 
+  it('keeps dojo and rank from a one-player-per-row roster', async () => {
+    await start();
+    const div = await teamDivision();
+    // Ana was registered without a dojo and takes the roster's; Ben at Cebu is someone else.
+    const ana = await ok<PlayerDto>('POST', '/api/players', { name: 'Ana', dojo: '' });
+    const benCebu = await ok<PlayerDto>('POST', '/api/players', { name: 'Ben', dojo: 'Cebu' });
+
+    const result = await ok<TeamRosterResultDto>('POST', '/api/teams/roster/commit', {
+      divisionId: div.id,
+      text: 'Team\tPosition\tName\tDojo\tRank\n1\tTaisho\tBen\tMetro Ken\t3rd Dan\n1\tSenpo\tAna\tMetro Ken\t1st Kyu',
+    });
+    expect(result).toEqual({ teamsCreated: 1, teamsUpdated: 0, playersCreated: 1 });
+
+    const [team] = await ok<TeamDto[]>('GET', '/api/teams');
+    expect(team!.members.map((m) => [m.position, m.name, m.rank])).toEqual([
+      [0, 'Ana', '1st Kyu'],
+      [4, 'Ben', '3rd Dan'],
+    ]);
+    expect(team!.members[0]!.playerId).toBe(ana.id);
+    const players = await ok<PlayerDto[]>('GET', '/api/players');
+    expect(players.map((p) => [p.name, p.dojo, p.rank]).sort()).toEqual([
+      ['Ana', 'Metro Ken', '1st Kyu'],
+      ['Ben', 'Cebu', null],
+      ['Ben', 'Metro Ken', '3rd Dan'],
+    ]);
+    expect(team!.members[1]!.playerId).not.toBe(benCebu.id);
+  });
+
   it('seeds and generates a bracket of team matches', async () => {
     await start();
     const div = await teamDivision();

@@ -80,4 +80,38 @@ describe('parseTeamRoster', () => {
     ]);
     expect(errors).toEqual([{ line: 3, message: 'Team 2 has more than 3 players' }]);
   });
+
+  it('reads one player per row when the header names team, position and name columns', () => {
+    const { teams, errors } = parseTeamRoster(
+      [
+        'Name,Rank,Team,Position,Dojo',
+        'Carl,4th Dan,1,Taisho,Metro Ken',
+        'Ana (1st Kyu),,1,senpo,Cebu',
+        'Ben (Mudansha),2nd Dan,Red,2,',
+        'Dan,,1,Jiho,Metro Ken',
+        'Eli,,1,1,Metro Ken',
+        ',,Red,Chuken,',
+      ].join('\n'),
+      'Team',
+      3,
+    );
+    expect(teams).toEqual([
+      {
+        line: 2,
+        name: 'Team 1',
+        members: [
+          { name: 'Ana', rank: '1st Kyu', dojo: 'Cebu' },
+          null,
+          { name: 'Carl', rank: '4th Dan', dojo: 'Metro Ken' },
+        ],
+      },
+      // A rank column wins over a bracket in the name; position 2 of 3 is chuken.
+      { line: 4, name: 'Red', members: [null, { name: 'Ben (Mudansha)', rank: '2nd Dan' }, null] },
+    ]);
+    expect(errors).toEqual([
+      { line: 5, message: '“Jiho” is not a position in a 3-person team' },
+      { line: 6, message: 'Team 1 already has a senpo' },
+      { line: 7, message: 'Missing player name' },
+    ]);
+  });
 });

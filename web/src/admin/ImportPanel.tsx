@@ -10,7 +10,8 @@ const STATUS: Record<ImportRowStatus, { label: string; className: string }> = {
   invalid: { label: 'Skipped', className: 'bg-red-800/50 text-red-200' },
 };
 
-const EXAMPLE = 'name,dojo,division\nAna Reyes,Metro Ken,Open\nBen Cruz,Metro Ken,Open';
+const EXAMPLE =
+  'name,dojo,rank,division\nAna Reyes,Metro Ken,2nd Dan,Open\nBen Cruz,Metro Ken,1st Kyu,Open';
 
 /** Paste or choose a CSV, preview what will happen, then import. */
 export function ImportPanel() {
@@ -29,9 +30,9 @@ export function ImportPanel() {
     <Card title="Import from CSV">
       <div className="flex flex-col gap-3">
         <p className="text-sm text-neutral-400">
-          Columns: <strong>name</strong>, <strong>dojo</strong>, and optionally{' '}
-          <strong>division</strong> (new divisions are created). You can also paste rows copied from
-          a spreadsheet.
+          Start with a header row naming the columns: <strong>name</strong>, <strong>dojo</strong>,
+          and optionally <strong>rank</strong> and <strong>division</strong> (new divisions are
+          created). You can also paste rows copied from a spreadsheet.
         </p>
         <input
           type="file"
@@ -112,6 +113,7 @@ export function ImportPanel() {
                     <th className="px-2 py-1">Line</th>
                     <th className="px-2">Name</th>
                     <th className="px-2">Dojo</th>
+                    <th className="px-2">Rank</th>
                     <th className="px-2">Division</th>
                     <th className="px-2">Result</th>
                   </tr>
@@ -124,6 +126,7 @@ export function ImportPanel() {
                         {r.name || <em className="text-neutral-500">missing</em>}
                       </td>
                       <td className="px-2">{r.dojo}</td>
+                      <td className="px-2">{r.rank}</td>
                       <td className="px-2">
                         {r.division}
                         {r.division && r.divisionId === null && (
