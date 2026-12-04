@@ -543,8 +543,22 @@ describe('team divisions', () => {
     expect(edited.members.map((m) => m.name)).toEqual(['Cora', 'Ana', 'Ben']);
     expect(await ok<TeamDto[]>('GET', '/api/teams')).toHaveLength(1);
 
-    // Bad picks are refused: the same player twice, too many, or an unknown player.
+    // Removing a player leaves their position empty; the others keep theirs.
+    const gap = await ok<TeamDto>('POST', '/api/teams', {
+      divisionId: div.id,
+      teamId: team.id,
+      name: 'Metro Ken Red',
+      playerIds: [c.id, null, b.id],
+    });
+    expect(gap.members.map((m) => [m.position, m.name])).toEqual([
+      [0, 'Cora'],
+      [2, 'Ben'],
+    ]);
+
+    // Bad picks are refused: none at all, the same player twice, too many, or an unknown player.
     for (const playerIds of [
+      [null, null],
+      [a.id, null, a.id],
       [a.id, a.id],
       [a.id, b.id, c.id, a.id + 100, b.id + 100, 999],
       [999],

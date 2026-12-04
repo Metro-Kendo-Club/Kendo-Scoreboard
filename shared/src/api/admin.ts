@@ -72,17 +72,21 @@ export const teamRosterSchema = z.object({
 });
 export type TeamRosterInput = z.input<typeof teamRosterSchema>;
 
-/** A team built by picking registered players; the order is senpo first, taisho last. */
+/** A team built by picking registered players. */
 export const saveTeamSchema = z.object({
   divisionId: id,
   /** The team being edited; omitted to create a new one. */
   teamId: id.optional(),
   name: z.string().trim().min(1, 'Enter a team name').max(100),
+  /** One entry per position, senpo first; null leaves that position empty. */
   playerIds: z
-    .array(id)
-    .min(1, 'Choose at least one player')
+    .array(id.nullable())
     .max(5, 'A team has at most 5 players')
-    .refine((ids) => new Set(ids).size === ids.length, 'A player can only fill one position'),
+    .refine((ids) => ids.some((x) => x !== null), 'Choose at least one player')
+    .refine((ids) => {
+      const picked = ids.filter((x) => x !== null);
+      return new Set(picked).size === picked.length;
+    }, 'A player can only fill one position'),
 });
 export type SaveTeamInput = z.input<typeof saveTeamSchema>;
 
