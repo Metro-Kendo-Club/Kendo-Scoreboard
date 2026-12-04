@@ -275,7 +275,7 @@ export const setResultSchema = z.object({
 });
 export type SetResult = z.input<typeof setResultSchema>;
 
-/** A match's shimpan, or a court's default shimpan. */
+/** A match's shimpan. */
 export const setShimpanSchema = shimpanIdsSchema.extend({
   /** Kept in the match history with the change (matches only). */
   note: z.string().trim().max(500).default(''),
@@ -330,6 +330,8 @@ export interface PlayerDto {
   notes: string | null;
   /** Can be picked as a shimpan (whether or not they also compete). */
   isShimpan: boolean;
+  /** Numbers of the courts whose shimpan pool they are in. */
+  shimpanCourts: number[];
   /** Matches the player appears in; players in matches cannot be deleted. */
   matchCount: number;
 }
@@ -376,8 +378,8 @@ export interface AdminMatchDto extends MatchSummary {
 
 export interface CourtBoardDto {
   court: CourtInfo;
-  /** Who each new match on this court starts with as its shimpan. */
-  defaultShimpan: Shimpan | null;
+  /** The shimpan assigned to this court, offered first when picking its matches' shimpan. */
+  shimpanPool: ShimpanPerson[];
   current: { match: MatchSummary; progress: MatchProgress; outcomeText: string | null } | null;
   queue: MatchSummary[];
 }

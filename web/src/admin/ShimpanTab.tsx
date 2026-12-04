@@ -1,21 +1,12 @@
-import {
-  courtLetter,
-  NO_SHIMPAN,
-  toShimpanIds,
-  type CourtBoardDto,
-  type PlayerDto,
-  type ShimpanIds,
-  type TournamentDto,
-} from '@kendo/shared';
+import { courtLetter, type CourtBoardDto, type PlayerDto, type TournamentDto } from '@kendo/shared';
 import { useState } from 'react';
-import { ShimpanFields } from '../components/ShimpanFields.js';
 import { api } from './api.js';
 import { Button, Card, Empty, ErrorText, Field, inputClass, useAction } from './ui.js';
 
 /**
  * Who referees: the tournament's shimpan-cho, the people who can be shimpan, and each
- * court's default shimpan. Each match starts with its court's defaults when it is loaded,
- * and can be changed on its own from the match editor or the operator screen.
+ * court's pool of shimpan. A match's shushin and fukushin are picked from the match editor
+ * or the operator screen, where its court's pool is listed first.
  */
 export function ShimpanTab({
   tournament,
@@ -33,12 +24,12 @@ export function ShimpanTab({
         <ShimpanListCard players={players} />
       </div>
       <Card
-        title="Default shimpan for each court"
-        subtitle="Each match starts with its court's shimpan when it is loaded. Change them here as panels rotate; matches already played keep theirs."
+        title="Shimpan for each court"
+        subtitle="The shimpan who rotate through each court's shushin and fukushin. They are listed first when picking a match's shimpan on that court."
       >
         <div className="flex flex-col divide-y divide-neutral-800">
           {board.map((b) => (
-            <CourtDefaults key={b.court.id} entry={b} players={players} />
+            <CourtPool key={b.court.id} entry={b} players={players} />
           ))}
         </div>
       </Card>
@@ -217,49 +208,76 @@ function ShimpanListCard({ players }: { players: PlayerDto[] }) {
   );
 }
 
-function CourtDefaults({ entry, players }: { entry: CourtBoardDto; players: PlayerDto[] }) {
-  const saved = toShimpanIds(entry.defaultShimpan);
-  const [draft, setDraft] = useState<ShimpanIds | null>(null);
-  const value = draft ?? saved;
+function CourtPool({ entry, players }: { entry: CourtBoardDto; players: PlayerDto[] }) {
+  const [addId, setAddId] = useState('');
   const save = useAction();
   const label = `Court ${courtLetter(entry.court.number)}`;
+  const pool = entry.shimpanPool.map((p) => p.playerId);
+  const savePool = (playerIds: number[]) =>
+    save.run(() => api('PUT', `/api/courts/${entry.court.id}/shimpan`, { playerIds }));
+  const rest = players.filter((p) => !pool.includes(p.id));
+  const option = (p: PlayerDto) => (
+    <option key={p.id} value={p.id}>
+      {p.name}
+      {p.dojo ? ` · ${p.dojo}` : ''}
+      {p.rank ? ` (${p.rank})` : ''}
+    </option>
+  );
+  const shimpan = rest.filter((p) => p.isShimpan);
+  const others = rest.filter((p) => !p.isShimpan);
   return (
     <div className="flex flex-col gap-2 py-4 first:pt-0 last:pb-0">
       <h3 className="font-semibold">
         {label}
         {entry.court.name ? ` · ${entry.court.name}` : ''}
       </h3>
-      <ShimpanFields
-        value={value}
-        onChange={setDraft}
-        people={players}
-        selectClassName={inputClass}
-        idPrefix={label}
-      />
-      <ErrorText error={save.error} />
-      {draft && (
-        <div className="flex gap-2">
-          <Button
-            size="sm"
-            tone="primary"
-            disabled={save.pending}
-            onClick={async () => {
-              if (await save.run(() => api('PUT', `/api/courts/${entry.court.id}/shimpan`, draft)))
-                setDraft(null);
-            }}
-          >
-            Save {label}
-          </Button>
-          <Button size="sm" tone="ghost" onClick={() => setDraft(null)}>
-            Cancel
-          </Button>
-          {(draft.shushin !== null || draft.fukushin.some((x) => x !== null)) && (
-            <Button size="sm" tone="ghost" onClick={() => setDraft(NO_SHIMPAN)}>
-              Clear
-            </Button>
-          )}
-        </div>
+      {entry.shimpanPool.length === 0 ? (
+        <p className="text-sm text-neutral-400">No shimpan assigned yet.</p>
+      ) : (
+        <ul className="divide-y divide-neutral-800">
+          {entry.shimpanPool.map((p) => (
+            <li key={p.playerId} className="flex items-center gap-3 py-1.5">
+              <p className="min-w-0 flex-1 break-words">
+                {p.name}
+                <span className="text-sm text-neutral-400">
+                  {p.dojo ? ` · ${p.dojo}` : ''}
+                  {p.rank ? ` (${p.rank})` : ''}
+                </span>
+              </p>
+              <Button
+                size="sm"
+                tone="ghost"
+                disabled={save.pending}
+                title={`Take ${p.name} off ${label}`}
+                onClick={() => void savePool(pool.filter((id) => id !== p.playerId))}
+              >
+                Remove
+              </Button>
+            </li>
+          ))}
+        </ul>
       )}
+      <div className="flex gap-2">
+        <select
+          className={inputClass}
+          aria-label={`Shimpan to add to ${label}`}
+          value={addId}
+          onChange={(e) => setAddId(e.target.value)}
+        >
+          <option value="">Choose a shimpan…</option>
+          {shimpan.length > 0 && <optgroup label="Shimpan">{shimpan.map(option)}</optgroup>}
+          {others.length > 0 && <optgroup label="Other players">{others.map(option)}</optgroup>}
+        </select>
+        <Button
+          disabled={save.pending || !addId}
+          onClick={async () => {
+            if (await savePool([...pool, Number(addId)])) setAddId('');
+          }}
+        >
+          Add
+        </Button>
+      </div>
+      <ErrorText error={save.error} />
     </div>
   );
 }

@@ -2,8 +2,6 @@ import {
   DEFAULT_RULES,
   NO_SHIMPAN,
   activeBout,
-  courtLetter,
-  hasShimpan,
   parseShimpanIds,
   sameShimpan,
   shimpanIdList,
@@ -149,11 +147,6 @@ export class MatchService {
       },
       clientCmdId,
     );
-    // A match nobody has noted shimpan for starts with the court's defaults.
-    const defaults = parseShimpanIds(court.shimpanJson);
-    if (loaded.ok && !hasShimpan(parseShimpanIds(match.shimpanJson)) && hasShimpan(defaults)) {
-      this.setShimpan(matchId, defaults, 'operator', `Court ${courtLetter(court.number)} defaults`);
-    }
     return loaded;
   }
 

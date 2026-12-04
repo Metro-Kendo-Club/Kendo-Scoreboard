@@ -88,7 +88,7 @@ export function registerAdminRoutes(
   app.patch('/api/tournament', async (req) => ok(admin.updateTournament(req.body)));
   app.get('/api/courts/board', async () => ok(admin.courtBoard()));
   app.put('/api/courts/:id/shimpan', async (req) => {
-    admin.setCourtShimpan(idOf(req), req.body);
+    admin.setCourtShimpanPool(idOf(req), req.body);
     return ok(null);
   });
   app.put('/api/courts/:id/queue', async (req) => {

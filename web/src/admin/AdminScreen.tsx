@@ -139,7 +139,7 @@ const PAGES: Record<Tab, { title: string; description: string }> = {
   shimpan: {
     title: 'Shimpan',
     description:
-      "The shimpan-cho, who can referee, and each court's default shimpan. Change a single match's shimpan from its match editor.",
+      "The shimpan-cho, who can referee, and each court's pool of shimpan. Set a single match's shimpan from its match editor or the operator screen.",
   },
   divisions: {
     title: 'Divisions',

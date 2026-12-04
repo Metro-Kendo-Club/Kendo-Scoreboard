@@ -165,6 +165,7 @@ export function OperatorScreen({ courtNumber }: { courtNumber: number }) {
       )}
       {snapshot?.current && dialog === 'shimpan' && (
         <ShimpanDialog
+          courtNumber={courtNumber}
           match={snapshot.current.match}
           disabled={disabled}
           onCancel={() => setDialog(null)}
@@ -842,11 +843,13 @@ function ShimpanStrip({
 }
 
 function ShimpanDialog({
+  courtNumber,
   match,
   disabled,
   onCancel,
   onConfirm,
 }: {
+  courtNumber: number;
   match: MatchSummary;
   disabled: boolean;
   onCancel: () => void;
@@ -875,6 +878,7 @@ function ShimpanDialog({
         value={draft}
         onChange={setDraft}
         people={people ?? []}
+        courtNumber={courtNumber}
         competitors={matchCompetitors(match, people ?? [])}
         selectClassName="w-full rounded-lg bg-neutral-800 px-3 py-3 text-lg"
         disabled={people === null}

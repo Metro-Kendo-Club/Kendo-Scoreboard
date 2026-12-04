@@ -7,6 +7,7 @@ import {
   timerValueMs,
   type AdminMatchDto,
   type ClientToServerEvents,
+  type CourtBoardDto,
   type CourtSnapshot,
   type MatchLogDto,
   type OperatorCommand,
@@ -385,7 +386,7 @@ describe('shimpan', () => {
     ...(s?.fukushin ?? []).map((f) => f?.name ?? null),
   ];
 
-  it('starts a match with the court defaults, keeps them through a return to queue, and logs later corrections', async () => {
+  it("keeps a court's shimpan pool, leaves new matches unnoted, keeps shimpan through a return to queue, and logs corrections", async () => {
     const players = (await rest<PlayerDto[]>('GET', '/api/players')).data;
     const id = (name: string) => players.find((p) => p.name === name)!.id;
     const [sato, cruz, lim] = [id('Hiroshi Sato'), id('Liza Cruz'), id('Daniel Lim')];
@@ -399,25 +400,43 @@ describe('shimpan', () => {
     ).data;
     expect(ono.isShimpan).toBe(true);
 
-    // Court 1's defaults; the same person twice is refused.
+    // Court 1's pool, in the order added; the same person twice is refused.
     expect(
-      (await rest('PUT', '/api/courts/1/shimpan', { shushin: sato, fukushin: [sato, cruz] })).error,
+      (await rest('PUT', '/api/courts/1/shimpan', { playerIds: [ono.id, sato, ono.id] })).error,
     ).toMatchObject({ code: 'VALIDATION' });
-    expect(
-      (await rest('PUT', '/api/courts/1/shimpan', { shushin: sato, fukushin: [cruz, null] })).ok,
-    ).toBe(true);
+    expect((await rest('PUT', '/api/courts/1/shimpan', { playerIds: [ono.id, sato] })).ok).toBe(
+      true,
+    );
+    expect((await rest('PUT', '/api/courts/2/shimpan', { playerIds: [sato] })).ok).toBe(true);
+    const board = (await rest<CourtBoardDto[]>('GET', '/api/courts/board')).data;
+    expect(board.map((b) => b.shimpanPool.map((p) => p.name))).toEqual([
+      ['Ono Sensei', 'Hiroshi Sato'],
+      ['Hiroshi Sato'],
+      [],
+      [],
+    ]);
+    const pooled = (await rest<PlayerDto[]>('GET', '/api/players')).data;
+    const courtsOf = (pid: number) => pooled.find((p) => p.id === pid)?.shimpanCourts;
+    expect([courtsOf(ono.id), courtsOf(sato), courtsOf(cruz)]).toEqual([[1], [1, 2], []]);
+    // Someone in a court's pool can't be deleted.
+    expect((await rest('DELETE', `/api/players/${ono.id}`)).error).toMatchObject({
+      code: 'PLAYER_IS_SHIMPAN',
+    });
 
+    // A pool has no positions, so a loaded match starts with nobody noted.
     const op = await operatorWithLoadedMatch();
     const joined = await op.c.emitWithAck('court:join', { courtNumber: 1, role: 'operator' });
-    expect(joined.ok && names(joined.data.current?.match.shimpan)).toEqual([
-      'Hiroshi Sato',
-      'Liza Cruz',
-      null,
-    ]);
+    expect(joined.ok && joined.data.current?.match.shimpan).toBeNull();
 
-    // The operator fills in the second fukushin while the match is live; scoring is untouched.
+    // The operator notes the shimpan while the match is live; scoring is untouched.
     expect(
       await send(op.c, op.matchId, { type: 'score', side: 'red', technique: 'men' }),
+    ).toMatchObject({ ok: true });
+    expect(
+      await send(op.c, op.matchId, {
+        type: 'setShimpan',
+        shimpan: { shushin: sato, fukushin: [cruz, null] },
+      }),
     ).toMatchObject({ ok: true });
     const changed = nextState(
       op.c,
@@ -439,7 +458,7 @@ describe('shimpan', () => {
     );
     expect(names(m?.shimpan)).toEqual(['Hiroshi Sato', 'Liza Cruz', 'Daniel Lim']);
 
-    // Loading it again does not overwrite what was noted with the court defaults.
+    // Loading it again keeps what was noted.
     await op.c.emitWithAck('match:load', { matchId: op.matchId, clientCmdId: cmdId() });
     await rest('PUT', `/api/matches/${op.matchId}/result`, { winner: 'red', reason: 'No show' });
 
@@ -456,7 +475,7 @@ describe('shimpan', () => {
       (e) => e.text,
     );
     expect(log.filter((t) => t.includes('shimpan'))).toEqual([
-      'Operator noted the shimpan: shushin Hiroshi Sato; fukushin Liza Cruz, — (Court A defaults)',
+      'Operator noted the shimpan: shushin Hiroshi Sato; fukushin Liza Cruz, —',
       'Operator noted the shimpan: shushin Hiroshi Sato; fukushin Liza Cruz, Daniel Lim (was shushin Hiroshi Sato; fukushin Liza Cruz, —)',
       'Admin noted the shimpan: shushin Ono Sensei; fukushin Liza Cruz, Daniel Lim (was shushin Hiroshi Sato; fukushin Liza Cruz, Daniel Lim) (From the shimpan table sheet)',
     ]);
