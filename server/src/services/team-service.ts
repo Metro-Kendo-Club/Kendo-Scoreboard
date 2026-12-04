@@ -135,14 +135,13 @@ export class TeamService {
     if (input.playerIds.length > size) {
       throw new HttpError(400, 'VALIDATION', `${division.name} teams have ${size} players at most`);
     }
+    const ids = input.playerIds.filter((x) => x !== null);
     const found = this.db
       .select({ id: players.id })
       .from(players)
-      .where(
-        and(inArray(players.id, input.playerIds), eq(players.tournamentId, division.tournamentId)),
-      )
+      .where(and(inArray(players.id, ids), eq(players.tournamentId, division.tournamentId)))
       .all();
-    if (found.length !== input.playerIds.length) throw notFound('Player');
+    if (found.length !== ids.length) throw notFound('Player');
     const sameName = this.teamIdsByName(this.db, division.id).get(input.name.toLowerCase());
     if (sameName !== undefined && sameName !== input.teamId) {
       throw conflict('TEAM_EXISTS', `${input.name} already exists in ${division.name}`);
@@ -164,6 +163,7 @@ export class TeamService {
         tx.delete(teamMembers).where(eq(teamMembers.teamId, id)).run();
       }
       for (const [position, playerId] of input.playerIds.entries()) {
+        if (playerId === null) continue;
         tx.insert(teamMembers).values({ teamId: id, playerId, position }).run();
       }
       return id;

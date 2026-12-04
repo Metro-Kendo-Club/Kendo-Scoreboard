@@ -4,8 +4,8 @@ import { api } from './api.js';
 import { Button, Card, ErrorText, Field, inputClass, useAction } from './ui.js';
 
 /**
- * Build one team by name and ticked players. Players fill the positions in the order they
- * are ticked (senpo first); the arrows change the order.
+ * Build one team by name and ticked players. A ticked player fills the first empty position
+ * (senpo first); removing one leaves their position empty. The arrows change the order.
  */
 export function TeamBuilder({
   division,
@@ -24,16 +24,16 @@ export function TeamBuilder({
   onDone: () => void;
 }) {
   const [name, setName] = useState(editing?.name ?? '');
-  const [picked, setPicked] = useState<number[]>(
-    editing
-      ? [...editing.members].sort((a, b) => a.position - b.position).map((m) => m.playerId)
-      : [],
+  const size = labels.length;
+  /** One slot per position; null is an empty position. */
+  const [picked, setPicked] = useState<(number | null)[]>(() =>
+    labels.map((_, i) => editing?.members.find((m) => m.position === i)?.playerId ?? null),
   );
   const [query, setQuery] = useState('');
   const [saved, setSaved] = useState<string | null>(null);
   const action = useAction();
-  const size = labels.length;
-  const full = picked.length >= size;
+  const filled = picked.filter((x) => x !== null).length;
+  const full = filled >= size;
 
   const byId = useMemo(() => new Map(players.map((p) => [p.id, p])), [players]);
   // Which other team in this division each player is already on.
@@ -55,24 +55,25 @@ export function TeamBuilder({
 
   const toggle = (id: number) => {
     setSaved(null);
-    setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : full ? p : [...p, id]));
+    setPicked((p) => {
+      if (p.includes(id)) return p.map((x) => (x === id ? null : x));
+      const empty = p.indexOf(null);
+      return empty === -1 ? p : p.map((x, i) => (i === empty ? id : x));
+    });
   };
   const move = (i: number, by: -1 | 1) =>
     setPicked((p) => {
       const j = i + by;
-      const a = p[i];
-      const b = p[j];
-      if (a === undefined || b === undefined) return p;
+      if (j < 0 || j >= p.length) return p;
       const next = [...p];
-      next[i] = b;
-      next[j] = a;
+      [next[i], next[j]] = [p[j] ?? null, p[i] ?? null];
       return next;
     });
 
   return (
     <Card
       title={editing ? `Edit ${editing.name}` : 'Add a team'}
-      subtitle={`Type the team name, then tick its players. They fill ${labels[0]} to ${labels[size - 1]} in the order you tick them.`}
+      subtitle={`Type the team name, then tick its players. They fill the first empty position, from ${labels[0]} to ${labels[size - 1]}.`}
     >
       <form
         className="flex flex-col gap-4"
@@ -90,7 +91,7 @@ export function TeamBuilder({
           if (!ok) return;
           setSaved(editing ? `Saved ${teamName}.` : `Added ${teamName}.`);
           setName('');
-          setPicked([]);
+          setPicked(labels.map(() => null));
           setQuery('');
           if (editing) onDone();
         }}
@@ -109,11 +110,12 @@ export function TeamBuilder({
 
         <div>
           <p className="mb-1.5 text-sm font-medium text-neutral-300">
-            Line-up ({picked.length} of {size})
+            Line-up ({filled} of {size})
           </p>
           <ol className="divide-y divide-neutral-800 rounded-lg border border-neutral-800">
             {labels.map((label, i) => {
-              const p = picked[i] !== undefined ? byId.get(picked[i]) : undefined;
+              const id = picked[i];
+              const p = id != null ? byId.get(id) : undefined;
               return (
                 <li key={label} className="flex min-h-11 items-center gap-3 px-3 py-1.5 text-sm">
                   <span className="w-16 shrink-0 text-neutral-400">{label}</span>
@@ -137,7 +139,7 @@ export function TeamBuilder({
                       <Button
                         size="sm"
                         tone="ghost"
-                        disabled={i === picked.length - 1}
+                        disabled={i === size - 1}
                         title="Move down"
                         onClick={() => move(i, 1)}
                       >
@@ -230,7 +232,7 @@ export function TeamBuilder({
           <Button
             type="submit"
             tone="primary"
-            disabled={action.pending || !name.trim() || picked.length === 0}
+            disabled={action.pending || !name.trim() || filled === 0}
           >
             {editing ? 'Save changes' : 'Add team'}
           </Button>
