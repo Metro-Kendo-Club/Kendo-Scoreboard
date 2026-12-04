@@ -302,8 +302,8 @@ function SideControls({
         <p className="text-sm font-bold tracking-widest uppercase opacity-70">
           {red ? 'Red · Aka' : 'White · Shiro'}
         </p>
-        <p className="truncate text-2xl font-bold">{name}</p>
-        {sub && <p className="truncate opacity-70">{sub}</p>}
+        <p className="min-w-0 wrap-break-word text-2xl font-bold">{name}</p>
+        {sub && <p className="min-w-0 wrap-break-word opacity-70">{sub}</p>}
       </div>
       <div className="flex min-h-14 items-center gap-2" aria-label={`${side.score} points`}>
         {side.points.map((p) => (
@@ -387,7 +387,7 @@ function QueuePanel({
                   </p>
                 )}
                 {!m.lineup && (
-                  <p className="truncate text-lg">
+                  <p className="min-w-0 wrap-break-word text-lg">
                     <span className="font-semibold text-red-400">{m.red?.name ?? 'TBD'}</span>
                     <span className="text-neutral-500"> vs </span>
                     <span className="font-semibold">{m.white?.name ?? 'TBD'}</span>
@@ -454,20 +454,24 @@ function QueueLineup({ lineup, red, white }: { lineup: Lineup; red: string; whit
   return (
     <div className="overflow-hidden rounded-xl border border-neutral-800">
       <div className="grid grid-cols-[1fr_6.5rem_1fr] items-center text-lg font-bold">
-        <span className="truncate bg-red-950/50 px-4 py-2 text-right text-red-300">{red}</span>
+        <span className="min-w-0 wrap-break-word bg-red-950/50 px-4 py-2 text-right text-red-300">
+          {red}
+        </span>
         <span className="text-center text-sm font-normal text-neutral-500">vs</span>
-        <span className="truncate bg-neutral-800/70 px-4 py-2">{white}</span>
+        <span className="min-w-0 wrap-break-word bg-neutral-800/70 px-4 py-2">{white}</span>
       </div>
       {teamPositions(size).map((pos, i) => (
         <div
           key={pos}
           className="grid grid-cols-[1fr_6.5rem_1fr] items-center border-t border-neutral-800 text-base"
         >
-          <span className="truncate px-4 py-1.5 text-right">{name(lineup.red[i])}</span>
+          <span className="min-w-0 wrap-break-word px-4 py-1.5 text-right">
+            {name(lineup.red[i])}
+          </span>
           <span className="text-center text-xs font-medium tracking-widest text-neutral-500 uppercase">
             {positionLabel(pos)}
           </span>
-          <span className="truncate px-4 py-1.5">{name(lineup.white[i])}</span>
+          <span className="min-w-0 wrap-break-word px-4 py-1.5">{name(lineup.white[i])}</span>
         </div>
       ))}
     </div>
@@ -512,12 +516,16 @@ function LineupStrip({ view, team }: { view: MatchView; team: TeamView }) {
   return (
     <section className="flex flex-col gap-2 rounded-2xl bg-neutral-900 p-2">
       <div className="flex flex-wrap items-center justify-between gap-x-2 px-1 text-lg font-bold">
-        <span className="truncate text-red-400">{view.red.competitor?.name ?? 'Red'}</span>
+        <span className="min-w-0 wrap-break-word text-red-400">
+          {view.red.competitor?.name ?? 'Red'}
+        </span>
         <span className="tabular order-last w-full shrink-0 text-center text-neutral-300 sm:order-none sm:w-auto">
           Wins {team.tally.red.wins}–{team.tally.white.wins} · Ippon {team.tally.red.ippon}–
           {team.tally.white.ippon}
         </span>
-        <span className="truncate text-right">{view.white.competitor?.name ?? 'White'}</span>
+        <span className="min-w-0 wrap-break-word text-right">
+          {view.white.competitor?.name ?? 'White'}
+        </span>
       </div>
       <ol className="grid auto-cols-fr grid-flow-col gap-1 overflow-x-auto">
         {team.rows.map((row) => {
@@ -531,12 +539,12 @@ function LineupStrip({ view, team }: { view: MatchView; team: TeamView }) {
             >
               <p className="truncate font-bold tracking-wide uppercase opacity-70">{row.label}</p>
               <p
-                className={`truncate ${w === 'red' ? 'font-bold text-red-400' : 'text-red-300/80'}`}
+                className={`min-w-0 leading-tight wrap-break-word ${w === 'red' ? 'font-bold text-red-400' : 'text-red-300/80'}`}
               >
                 {row.red?.name ?? '—'} <span className="font-mono">{marks(row, 'red')}</span>
               </p>
               <p
-                className={`truncate ${w === 'white' ? 'font-bold text-white' : 'text-neutral-400'}`}
+                className={`min-w-0 leading-tight wrap-break-word ${w === 'white' ? 'font-bold text-white' : 'text-neutral-400'}`}
               >
                 {row.white?.name ?? '—'} <span className="font-mono">{marks(row, 'white')}</span>
               </p>
