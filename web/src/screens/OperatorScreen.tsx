@@ -708,7 +708,7 @@ function DeclareDialog({
   );
 }
 
-const HOLD_MS = 1_000;
+const HOLD_MS = 600;
 
 /**
  * Opens only after being held down for HOLD_MS, so a stray tap during scoring does
