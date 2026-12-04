@@ -187,16 +187,18 @@ function teamMatchHtml(m: MatchHistoryDto, team: TeamMatchSummary): string {
         <th class="player"><span class="dot white"></span>${name(m.white, 'TBD')}</th></tr></thead>
       <tbody>${rows}</tbody>
     </table>
-    ${m.shimpan ? `<p class="shimpan">Shimpan: ${shimpanText(m.shimpan)}</p>` : ''}
+    ${m.shimpan ? `<p class="shimpan">${shimpanLine(m.shimpan)}</p>` : ''}
   </article>`;
 }
 
-/** "Tanaka · Cruz, Reyes" (shushin · fukushin), or '' when nobody is noted. */
-function shimpanText(s: Shimpan | null): string {
-  if (!s) return '';
-  const n = (p: ShimpanPerson | null) => (p ? esc(p.name) : '–');
-  return `${n(s.shushin)} · ${n(s.fukushin[0])}, ${n(s.fukushin[1])}`;
-}
+const shimpanName = (p: ShimpanPerson | null) => (p ? esc(p.name) : '<span class="muted">—</span>');
+
+/** The two fukushin, "Cruz, Reyes" (— where nobody is noted). */
+const fukushinText = (s: Shimpan) => `${shimpanName(s.fukushin[0])}, ${shimpanName(s.fukushin[1])}`;
+
+/** "Shushin Tanaka · Fukushin Cruz, Reyes", with each role named, as on the court display. */
+const shimpanLine = (s: Shimpan) =>
+  `<span class="role">Shushin</span> ${shimpanName(s.shushin)} · <span class="role">Fukushin</span> ${fukushinText(s)}`;
 
 function teamDetails(matches: MatchHistoryDto[]): string {
   const played = matches.filter((m) => m.team);
@@ -228,12 +230,18 @@ function resultsTable(matches: MatchHistoryDto[]): string {
         <td class="win">${w ? esc(w.name) : ''}</td>
         <td>${status}</td>
         <td class="score">${matchScoreHtml(m)}</td>
-        ${withShimpan ? `<td class="shimpan">${shimpanText(m.shimpan)}</td>` : ''}
+        ${
+          withShimpan
+            ? m.shimpan
+              ? `<td class="shimpan">${shimpanName(m.shimpan.shushin)}</td><td class="shimpan">${fukushinText(m.shimpan)}</td>`
+              : '<td></td><td></td>'
+            : ''
+        }
       </tr>`;
     })
     .join('');
   return `<table class="results">
-    <thead><tr><th>No.</th><th>Round</th><th>Red</th><th>White</th><th>Winner</th><th>Result</th><th>Score (red – white)</th>${withShimpan ? '<th>Shimpan (shushin · fukushin)</th>' : ''}</tr></thead>
+    <thead><tr><th>No.</th><th>Round</th><th>Red</th><th>White</th><th>Winner</th><th>Result</th><th>Score (red – white)</th>${withShimpan ? '<th>Shushin</th><th>Fukushin</th>' : ''}</tr></thead>
     <tbody>${rows}</tbody></table>`;
 }
 
@@ -319,6 +327,7 @@ export function renderDivisionReport(r: DivisionReport): string {
   .hansoku { font-size: .75em; color: #888; }
   .shimpan { font-size: 8pt; color: #444; }
   p.shimpan { margin: 1mm 0 0; }
+  .shimpan .role { color: #777; }
   @media screen { body { padding: 10mm; max-width: ${size.width}mm; margin: 0 auto; } }
 </style></head>
 <body>

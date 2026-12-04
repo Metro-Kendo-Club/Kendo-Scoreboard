@@ -151,6 +151,28 @@ describe('renderDivisionReport', () => {
     );
     expect(html).toContain('Not played');
   });
+
+  it('puts the shushin and fukushin in their own labelled columns', () => {
+    const sp = (playerId: number, name: string) => ({ playerId, name, dojo: 'X', rank: null });
+    const withShimpan = [
+      { ...ms[0]!, shimpan: { shushin: sp(90, 'Tanaka'), fukushin: [sp(91, 'Cruz'), null] } },
+      ms[1]!,
+    ] satisfies MatchHistoryDto[];
+    const out = renderDivisionReport({
+      tournamentName: 'Cup',
+      divisionName: 'Open',
+      rules: DEFAULT_RULES,
+      bracket: null,
+      matches: withShimpan,
+      generatedAt: new Date('2026-10-19T09:00:00'),
+    });
+    expect(out).toContain('<th>Shushin</th><th>Fukushin</th>');
+    expect(out).toContain(
+      '<td class="shimpan">Tanaka</td><td class="shimpan">Cruz, <span class="muted">—</span></td>',
+    );
+    expect(out).toContain('<td></td><td></td>'); // match 2: nobody noted
+    expect(html).not.toContain('Shushin'); // no columns when no match has shimpan
+  });
 });
 
 describe('scoreHtml', () => {
