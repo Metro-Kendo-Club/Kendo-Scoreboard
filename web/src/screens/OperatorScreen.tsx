@@ -58,9 +58,6 @@ export function OperatorScreen({ courtNumber }: { courtNumber: number }) {
   const match = snapshot ? matchView(snapshot, now) : null;
   const online = view.status === 'connected';
   const disabled = pending || !online;
-  // Loaded but untouched: nothing would be lost by putting it back, so no hold or reason needed.
-  const untouched =
-    match?.progress === 'ready' && (snapshot?.current?.state.undoStack.length ?? 0) === 0;
 
   return (
     <div className="flex min-h-full flex-col bg-neutral-950 text-neutral-50">
@@ -100,22 +97,7 @@ export function OperatorScreen({ courtNumber }: { courtNumber: number }) {
       ) : !snapshot ? (
         <p className="p-8 text-xl text-neutral-400">Connecting to the server…</p>
       ) : match && !match.completed ? (
-        <>
-          {untouched && (
-            <div className="mx-3 mt-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-amber-400/15 px-4 py-3">
-              <p className="text-lg text-amber-200">
-                Wrong match? Nothing has been recorded yet, so you can put it back.
-              </p>
-              <SmallButton
-                disabled={disabled}
-                onClick={() => void send({ type: 'returnToQueue', reason: 'Loaded by mistake' })}
-              >
-                ↶ Put back in queue
-              </SmallButton>
-            </div>
-          )}
-          <Scoring view={match} disabled={disabled} send={send} openDialog={setDialog} />
-        </>
+        <Scoring view={match} disabled={disabled} send={send} openDialog={setDialog} />
       ) : (
         <QueuePanel
           finished={match}
@@ -726,7 +708,7 @@ function DeclareDialog({
   );
 }
 
-const HOLD_MS = 1_000;
+const HOLD_MS = 600;
 
 /**
  * Opens only after being held down for HOLD_MS, so a stray tap during scoring does
