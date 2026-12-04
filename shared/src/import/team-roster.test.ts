@@ -114,4 +114,20 @@ describe('parseTeamRoster', () => {
       { line: 7, message: 'Missing player name' },
     ]);
   });
+
+  it('keeps a quoted "Last, First" name whole when commas are followed by spaces', () => {
+    const { teams, errors } = parseTeamRoster(
+      [
+        'Team, Position, Name, Dojo, Rank',
+        'Mixed Team 8, chuken, "Romero, Jomar Paul", IGA Kendo Club, 3rd Dan',
+      ].join('\n'),
+    );
+    expect(errors).toEqual([]);
+    expect(teams[0]!.name).toBe('Mixed Team 8');
+    expect(teams[0]!.members[2]).toEqual({
+      name: 'Romero, Jomar Paul',
+      rank: '3rd Dan',
+      dojo: 'IGA Kendo Club',
+    });
+  });
 });

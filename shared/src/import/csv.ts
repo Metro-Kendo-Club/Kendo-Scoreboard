@@ -25,7 +25,9 @@ export function parseCsv(text: string): string[][] {
       } else {
         field += c;
       }
-    } else if (c === '"' && field === '') {
+    } else if (c === '"' && field.trim() === '') {
+      // Allow spaces before the quote, as in `Team 8, "Romero, Jomar Paul"`.
+      field = '';
       quoted = true;
     } else if (c === delimiter) {
       row.push(field);

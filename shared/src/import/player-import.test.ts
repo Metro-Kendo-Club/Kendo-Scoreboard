@@ -3,6 +3,12 @@ import { parseCsv } from './csv.js';
 import { planPlayerImport, readPlayerCsv } from './player-import.js';
 
 describe('parseCsv', () => {
+  it('reads a quoted field that follows a comma and a space', () => {
+    expect(
+      readPlayerCsv('dojo, name, rank\nIGA Kendo Club, "Romero, Jomar Paul", 3rd Dan')[0],
+    ).toMatchObject({ name: 'Romero, Jomar Paul', dojo: 'IGA Kendo Club', rank: '3rd Dan' });
+  });
+
   it('handles quotes, escaped quotes, embedded commas and newlines', () => {
     const text = 'name,dojo\r\n"Cruz, Ana","Metro ""MK"" Ken"\n"Line\nBreak",X\n';
     expect(parseCsv(text)).toEqual([
