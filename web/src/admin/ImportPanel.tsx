@@ -19,6 +19,7 @@ export function ImportPanel() {
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [result, setResult] = useState<ImportResultDto | null>(null);
   const action = useAction();
+  const ranksToUpdate = preview?.rows.filter((r) => r.updatesRank).length ?? 0;
 
   const changeCsv = (text: string) => {
     setCsv(text);
@@ -82,6 +83,8 @@ export function ImportPanel() {
               }}
             >
               Import {preview.counts.new} new player{preview.counts.new === 1 ? '' : 's'}
+              {ranksToUpdate > 0 &&
+                `, update ${ranksToUpdate} rank${ranksToUpdate === 1 ? '' : 's'}`}
             </Button>
           )}
         </div>
@@ -93,6 +96,7 @@ export function ImportPanel() {
           >
             Added {result.created} player{result.created === 1 ? '' : 's'}, entered{' '}
             {result.enrolled} in divisions
+            {result.ranksUpdated > 0 && `, updated ${result.ranksUpdated} rank(s)`}
             {result.divisionsCreated > 0 && `, created ${result.divisionsCreated} division(s)`}
             {result.skipped > 0 && `, skipped ${result.skipped} row(s)`}.
           </p>
@@ -115,25 +119,28 @@ export function ImportPanel() {
                     <th className="px-2">Dojo</th>
                     <th className="px-2">Rank</th>
                     <th className="px-2">Division</th>
-                    <th className="px-2">Result</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-neutral-800">
-                  {preview.rows.map((r) => (
-                    <tr key={r.line}>
-                      <td className="px-2 py-1 font-mono text-neutral-500">{r.line}</td>
-                      <td className="px-2">
+                {/* The result goes on its own line: the card is too narrow for a sixth column. */}
+                {preview.rows.map((r) => (
+                  <tbody key={r.line} className="border-t border-neutral-800">
+                    <tr>
+                      <td className="px-2 pt-1 font-mono text-neutral-500">{r.line}</td>
+                      <td className="px-2 pt-1">
                         {r.name || <em className="text-neutral-500">missing</em>}
                       </td>
-                      <td className="px-2">{r.dojo}</td>
-                      <td className="px-2">{r.rank}</td>
-                      <td className="px-2">
+                      <td className="px-2 pt-1">{r.dojo}</td>
+                      <td className="px-2 pt-1">{r.rank}</td>
+                      <td className="px-2 pt-1">
                         {r.division}
                         {r.division && r.divisionId === null && (
                           <span className="ml-1 text-xs text-amber-300">(new)</span>
                         )}
                       </td>
-                      <td className="px-2">
+                    </tr>
+                    <tr>
+                      <td />
+                      <td colSpan={4} className="px-2 pt-1 pb-2">
                         <span
                           className={`rounded px-2 py-0.5 text-xs ${STATUS[r.status].className}`}
                         >
@@ -144,8 +151,8 @@ export function ImportPanel() {
                         )}
                       </td>
                     </tr>
-                  ))}
-                </tbody>
+                  </tbody>
+                ))}
               </table>
             </div>
           </div>

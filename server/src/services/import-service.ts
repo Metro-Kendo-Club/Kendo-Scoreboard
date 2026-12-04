@@ -34,7 +34,13 @@ export class ImportService {
     const { csv } = parse(importCsvSchema, raw);
     const tournamentId = this.tournamentId();
     const plan = this.plan(tournamentId, csv);
-    const result: ImportResultDto = { created: 0, enrolled: 0, skipped: 0, divisionsCreated: 0 };
+    const result: ImportResultDto = {
+      created: 0,
+      enrolled: 0,
+      skipped: 0,
+      divisionsCreated: 0,
+      ranksUpdated: 0,
+    };
 
     this.db.transaction((tx) => {
       const divisionIds = new Map<string, number>();
@@ -78,6 +84,9 @@ export class ImportService {
             .returning()
             .get().id;
           result.created++;
+        } else if (row.updatesRank && playerId !== null) {
+          tx.update(players).set({ rank: row.rank }).where(eq(players.id, playerId)).run();
+          result.ranksUpdated++;
         } else {
           result.skipped++;
         }
@@ -118,7 +127,7 @@ export class ImportService {
       );
     }
     const existingPlayers = this.db
-      .select({ id: players.id, name: players.name, dojo: players.dojo })
+      .select({ id: players.id, name: players.name, dojo: players.dojo, rank: players.rank })
       .from(players)
       .where(eq(players.tournamentId, tournamentId))
       .all();

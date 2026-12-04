@@ -64,6 +64,8 @@ export interface ImportPreviewRow extends CsvPlayerRow {
   existingPlayerId: number | null;
   /** Existing division id, or null if the division will be created (or none given). */
   divisionId: number | null;
+  /** A registered player (status 'existing') whose rank the file changes. */
+  updatesRank: boolean;
 }
 
 export interface ImportPreview {
@@ -81,10 +83,10 @@ export const MAX_IMPORT_ROWS = 2000;
  */
 export function planPlayerImport(
   rows: readonly CsvPlayerRow[],
-  existingPlayers: readonly { id: number; name: string; dojo: string }[],
+  existingPlayers: readonly { id: number; name: string; dojo: string; rank?: string | null }[],
   existingDivisions: readonly { id: number; name: string }[],
 ): ImportPreview {
-  const byKey = new Map(existingPlayers.map((p) => [playerKey(p.name, p.dojo), p.id]));
+  const byKey = new Map(existingPlayers.map((p) => [playerKey(p.name, p.dojo), p]));
   const divisionByName = new Map(existingDivisions.map((d) => [d.name.trim().toLowerCase(), d.id]));
   const seenInFile = new Map<string, number>();
   const newDivisions = new Map<string, string>();
@@ -92,7 +94,7 @@ export function planPlayerImport(
   const out = rows.map((r): ImportPreviewRow => {
     const divisionKey = r.division?.toLowerCase() ?? null;
     const divisionId = divisionKey !== null ? (divisionByName.get(divisionKey) ?? null) : null;
-    const base = { ...r, existingPlayerId: null, divisionId, message: null };
+    const base = { ...r, existingPlayerId: null, divisionId, message: null, updatesRank: false };
 
     if (!r.name) return { ...base, status: 'invalid', message: 'Name is missing' };
     if (r.name.length > 100 || r.dojo.length > 100) {
@@ -119,13 +121,19 @@ export function planPlayerImport(
 
     const existing = byKey.get(key);
     if (existing !== undefined) {
+      const updatesRank = r.rank !== null && r.rank !== (existing.rank ?? null);
       return {
         ...base,
         status: 'existing',
-        existingPlayerId: existing,
-        message: r.division
-          ? 'Already registered; will be entered in the division'
-          : 'Already registered',
+        existingPlayerId: existing.id,
+        updatesRank,
+        message: [
+          'Already registered',
+          updatesRank && `rank ${existing.rank ? `${existing.rank} → ` : 'set to '}${r.rank}`,
+          r.division && 'will be entered in the division',
+        ]
+          .filter(Boolean)
+          .join('; '),
       };
     }
     return { ...base, status: 'new' };

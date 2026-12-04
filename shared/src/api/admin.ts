@@ -242,6 +242,8 @@ export interface ImportResultDto {
   enrolled: number;
   skipped: number;
   divisionsCreated: number;
+  /** Already registered players whose rank the file changed. */
+  ranksUpdated: number;
 }
 
 export const addEntriesSchema = z.object({ playerIds: z.array(id).min(1).max(1000) });

@@ -110,7 +110,10 @@ describe('CSV import', () => {
   it('previews without changing anything, then imports with entries and new divisions', async () => {
     await ok('POST', '/api/tournament', { name: 'Cup' });
     await ok('POST', '/api/divisions', { name: 'Juniors', rules: {} });
-    await ok('POST', '/api/players', { name: 'Fe Tan', dojo: 'Metro Ken' });
+    const feTan = await ok<PlayerDto>('POST', '/api/players', {
+      name: 'Fe Tan',
+      dojo: 'Metro Ken',
+    });
 
     const preview = await ok<ImportPreview>('POST', '/api/players/import/preview', { csv: CSV });
     expect(preview.counts).toEqual({ new: 5, existing: 1, repeat: 1, invalid: 1 });
@@ -118,7 +121,13 @@ describe('CSV import', () => {
     expect(await ok<PlayerDto[]>('GET', '/api/players')).toHaveLength(1);
 
     const result = await ok<ImportResultDto>('POST', '/api/players/import/commit', { csv: CSV });
-    expect(result).toEqual({ created: 5, enrolled: 6, skipped: 3, divisionsCreated: 1 });
+    expect(result).toEqual({
+      created: 5,
+      enrolled: 6,
+      skipped: 3,
+      divisionsCreated: 1,
+      ranksUpdated: 0,
+    });
 
     const divisions = await ok<DivisionDto[]>('GET', '/api/divisions');
     expect(divisions.map((d) => [d.name, d.entryCount])).toEqual([
@@ -131,7 +140,36 @@ describe('CSV import', () => {
       enrolled: 0,
       skipped: 8,
       divisionsCreated: 0,
+      ranksUpdated: 0,
     });
+
+    // A rank in a later file updates registered players; a blank rank keeps theirs.
+    await ok('PUT', `/api/players/${feTan.id}`, {
+      name: 'Fe Tan',
+      dojo: 'Metro Ken',
+      rank: '1st Kyu',
+    });
+    const reranked =
+      'name,club,rank\nFe Tan,Metro Ken,1st Dan\nAna Reyes,Metro Ken,2nd Dan\nBen Cruz,Metro Ken,';
+    const rerankPreview = await ok<ImportPreview>('POST', '/api/players/import/preview', {
+      csv: reranked,
+    });
+    expect(rerankPreview.rows.map((r) => [r.name, r.updatesRank, r.message])).toEqual([
+      ['Fe Tan', true, 'Already registered; rank 1st Kyu → 1st Dan'],
+      ['Ana Reyes', true, 'Already registered; rank set to 2nd Dan'],
+      ['Ben Cruz', false, 'Already registered'],
+    ]);
+    expect(
+      await ok<ImportResultDto>('POST', '/api/players/import/commit', { csv: reranked }),
+    ).toEqual({ created: 0, enrolled: 0, skipped: 1, divisionsCreated: 0, ranksUpdated: 2 });
+    const ranks = (await ok<PlayerDto[]>('GET', '/api/players')).map((p) => [p.name, p.rank]);
+    expect(ranks).toEqual(
+      expect.arrayContaining([
+        ['Fe Tan', '1st Dan'],
+        ['Ana Reyes', '2nd Dan'],
+        ['Ben Cruz', null],
+      ]),
+    );
   });
 
   it('rejects empty files', async () => {
