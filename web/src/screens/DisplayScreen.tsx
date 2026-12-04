@@ -121,12 +121,26 @@ function Idle({ courtNumber, next }: { courtNumber: number; next: MatchSummary |
 
 function Header({ courtNumber, match }: { courtNumber: number; match: MatchSummary }) {
   return (
-    <header className="flex h-[9vh] items-center justify-between bg-neutral-900 px-[2vw] text-[3vh]">
-      <span className="font-bold tracking-widest uppercase">Court {courtLetter(courtNumber)}</span>
-      <span className="text-neutral-300">
-        {match.matchNumber !== null && `Match ${match.matchNumber}`}
-        {match.divisionName && ` · ${match.divisionName}`}
-        {match.roundLabel && ` · ${match.roundLabel}`}
+    <header className="flex h-[9vh] items-center justify-between gap-[2vw] bg-neutral-900 px-[2vw] text-[3vh]">
+      <span className="shrink-0 font-bold tracking-widest uppercase">
+        Court {courtLetter(courtNumber)}
+      </span>
+      <span className="flex min-w-0 flex-col items-end leading-tight">
+        <span className="text-neutral-300">
+          {match.matchNumber !== null && `Match ${match.matchNumber}`}
+          {match.divisionName && ` · ${match.divisionName}`}
+          {match.roundLabel && ` · ${match.roundLabel}`}
+        </span>
+        {/* Shimpan in the header's spare room, so no layout below loses height. */}
+        {match.shimpan && (
+          <span className="text-[2.2vh] text-neutral-400">
+            Shushin <span className="text-neutral-200">{match.shimpan.shushin?.name ?? '—'}</span>
+            {' · '}Fukushin{' '}
+            <span className="text-neutral-200">
+              {match.shimpan.fukushin[0]?.name ?? '—'}, {match.shimpan.fukushin[1]?.name ?? '—'}
+            </span>
+          </span>
+        )}
       </span>
     </header>
   );
