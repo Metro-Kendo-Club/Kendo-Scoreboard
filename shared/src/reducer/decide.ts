@@ -1,3 +1,4 @@
+import type { ShimpanIds } from '../domain/shimpan.js';
 import type { RulesConfig } from '../domain/rules.js';
 import {
   opponentOf,
@@ -58,7 +59,15 @@ export type MatchCommand =
   /** Log a change of competitors; the match row itself is updated by the server. */
   | { type: 'adminSetPlayers'; before: EntryPair; after: EntryPair; note: string }
   /** Log a change of a team match's lineup; the match row itself is updated by the server. */
-  | { type: 'adminSetLineup'; before: LineupIds; after: LineupIds; note: string };
+  | { type: 'adminSetLineup'; before: LineupIds; after: LineupIds; note: string }
+  /** Log a change of the match's shimpan; the match row itself is updated by the server. */
+  | {
+      type: 'setShimpan';
+      before: ShimpanIds;
+      after: ShimpanIds;
+      by: 'admin' | 'operator';
+      note: string;
+    };
 
 export interface EntryPair {
   red: number | null;
@@ -137,6 +146,18 @@ export function decide(state: MatchState, cmd: MatchCommand, now: number): Decid
 
   if (cmd.type === 'adminSetResult') {
     batch.add('admin_edit', { kind: 'set_result', outcome: cmd.outcome, note: cmd.note });
+    return batch.result();
+  }
+
+  if (cmd.type === 'setShimpan') {
+    // Allowed whatever the match's status: the record is often completed afterwards.
+    batch.add('admin_edit', {
+      kind: 'shimpan_changed',
+      before: cmd.before,
+      after: cmd.after,
+      by: cmd.by,
+      note: cmd.note,
+    });
     return batch.result();
   }
 

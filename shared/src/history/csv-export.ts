@@ -52,6 +52,9 @@ export function historyCsv(matches: readonly MatchHistoryDto[]): string {
     'White hansoku',
     'Encho',
     'Finished at',
+    'Shushin',
+    'Fukushin 1',
+    'Fukushin 2',
   ];
   const rows = matches.map((m) => {
     const winner = m.status === 'completed' && m.winnerSide ? m[m.winnerSide] : null;
@@ -78,6 +81,9 @@ export function historyCsv(matches: readonly MatchHistoryDto[]): string {
             m.score ? (m.score.encho ? 'Yes' : 'No') : '',
           ]),
       isoLocal(m.completedAt),
+      m.shimpan?.shushin?.name,
+      m.shimpan?.fukushin[0]?.name,
+      m.shimpan?.fukushin[1]?.name,
     ];
   });
   return toCsv([header, ...rows]);

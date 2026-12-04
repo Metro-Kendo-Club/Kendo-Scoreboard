@@ -1,6 +1,13 @@
 import {
   DEFAULT_RULES,
+  NO_SHIMPAN,
   activeBout,
+  courtLetter,
+  hasShimpan,
+  parseShimpanIds,
+  sameShimpan,
+  shimpanIdList,
+  type ShimpanIds,
   decide,
   enchoOverrideSchema,
   msUntilExpiry,
@@ -69,6 +76,8 @@ function toMatchCommand(cmd: OperatorCommand): MatchCommand {
       return { type: 'startDaihyosen', red: cmd.red, white: cmd.white };
     case 'returnToQueue':
       return { type: 'unload', by: 'operator', note: cmd.reason };
+    case 'setShimpan':
+      throw new Error('setShimpan is not a scoring command');
     case 'startTimer':
     case 'stopTimer':
     case 'undo':
@@ -124,7 +133,7 @@ export class MatchService {
         return err('COURT_BUSY', 'Finish the current match before loading another');
       }
     }
-    return this.apply(
+    const loaded = this.apply(
       matchId,
       courtId,
       {
@@ -140,6 +149,55 @@ export class MatchService {
       },
       clientCmdId,
     );
+    // A match nobody has noted shimpan for starts with the court's defaults.
+    const defaults = parseShimpanIds(court.shimpanJson);
+    if (loaded.ok && !hasShimpan(parseShimpanIds(match.shimpanJson)) && hasShimpan(defaults)) {
+      this.setShimpan(matchId, defaults, 'operator', `Court ${courtLetter(court.number)} defaults`);
+    }
+    return loaded;
+  }
+
+  /**
+   * Note or correct a match's shushin and fukushin, in any status: before, during or after
+   * the match. Logged in the match history; never touches the score.
+   */
+  setShimpan(
+    matchId: number,
+    after: ShimpanIds,
+    by: 'admin' | 'operator',
+    note: string,
+    clientCmdId: string | null = null,
+  ): Ack {
+    const m = this.db.select().from(matches).where(eq(matches.id, matchId)).get();
+    if (!m) return err('MATCH_NOT_FOUND', 'Match not found');
+    const ids = shimpanIdList(after).filter((x): x is number => x !== null);
+    if (new Set(ids).size !== ids.length) {
+      return err('VALIDATION', 'Each of the three shimpan must be a different person');
+    }
+    if (ids.length > 0) {
+      const found = this.db
+        .select({ id: players.id })
+        .from(players)
+        .where(and(inArray(players.id, ids), eq(players.tournamentId, m.tournamentId)))
+        .all();
+      if (found.length !== ids.length) {
+        return err('VALIDATION', 'Some shimpan were not found in this tournament');
+      }
+    }
+    const before = parseShimpanIds(m.shimpanJson) ?? NO_SHIMPAN;
+    if (sameShimpan(before, after)) return OK;
+    return this.apply(
+      matchId,
+      m.courtId,
+      { type: 'setShimpan', before, after, by, note },
+      clientCmdId,
+      (tx) =>
+        void tx
+          .update(matches)
+          .set({ shimpanJson: JSON.stringify(after) })
+          .where(eq(matches.id, matchId))
+          .run(),
+    );
   }
 
   /** Run an operator command against the match currently loaded on the court. */
@@ -150,6 +208,9 @@ export class MatchService {
       return err('WRONG_MATCH', 'That match is no longer loaded on this court');
     }
     if (hasCommand(this.db, cmd.matchId, cmd.clientCmdId)) return OK;
+    if (cmd.type === 'setShimpan') {
+      return this.setShimpan(cmd.matchId, cmd.shimpan, 'operator', '', cmd.clientCmdId);
+    }
     return this.apply(cmd.matchId, courtId, toMatchCommand(cmd), cmd.clientCmdId);
   }
 

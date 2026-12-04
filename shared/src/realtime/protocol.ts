@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { LoadMatchCommand, OperatorCommand } from '../commands/commands.js';
+import type { Shimpan } from '../domain/shimpan.js';
 import type { Lineup, MatchFormat, MatchStatus } from '../domain/types.js';
 import type { DecideErrorCode } from '../reducer/decide.js';
 import type { MatchState } from '../reducer/state.js';
@@ -38,6 +39,8 @@ export interface MatchSummary {
   white: CompetitorInfo | null;
   /** Team matches: who fights each position, senpo first. */
   lineup?: Lineup | null;
+  /** The match's shushin and fukushin, if anyone has noted them. */
+  shimpan?: Shimpan | null;
 }
 
 export interface CourtInfo {

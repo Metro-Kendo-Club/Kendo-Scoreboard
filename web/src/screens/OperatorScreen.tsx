@@ -9,8 +9,12 @@ import {
   type Lineup,
   type Ack,
   type DeclarableResultType,
+  toShimpanIds,
   type MatchSummary,
   type MatchView,
+  type PlayerDto,
+  type Shimpan,
+  type ShimpanIds,
   type OperatorCommandInput,
   type Side,
   type SideView,
@@ -18,11 +22,12 @@ import {
 } from '@kendo/shared';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ConnectionBadge } from '../components/ConnectionBadge.js';
+import { matchCompetitors, ShimpanFields } from '../components/ShimpanFields.js';
 import type { CourtConnection } from '../realtime/court-connection.js';
 import { useCourt, useServerNow } from '../realtime/hooks.js';
 
 const TECHNIQUE_LABELS = { men: 'Men', kote: 'Kote', do: 'Do', tsuki: 'Tsuki' } as const;
-type Dialog = null | 'complete' | 'declare' | 'setTime' | 'daihyosen' | 'unload';
+type Dialog = null | 'complete' | 'declare' | 'setTime' | 'daihyosen' | 'unload' | 'shimpan';
 
 export function OperatorScreen({ courtNumber }: { courtNumber: number }) {
   const { view, connection } = useCourt(courtNumber, 'operator');
@@ -95,6 +100,14 @@ export function OperatorScreen({ courtNumber }: { courtNumber: number }) {
         </div>
       )}
 
+      {snapshot?.current && !view.fatalError && (
+        <ShimpanStrip
+          shimpan={snapshot.current.match.shimpan ?? null}
+          disabled={disabled}
+          onEdit={() => setDialog('shimpan')}
+        />
+      )}
+
       {view.fatalError ? (
         <p className="p-8 text-xl text-amber-300">{view.fatalError}</p>
       ) : !snapshot ? (
@@ -165,6 +178,16 @@ export function OperatorScreen({ courtNumber }: { courtNumber: number }) {
           onCancel={() => setDialog(null)}
           onConfirm={async (reason) => {
             if (await send({ type: 'returnToQueue', reason })) setDialog(null);
+          }}
+        />
+      )}
+      {snapshot?.current && dialog === 'shimpan' && (
+        <ShimpanDialog
+          match={snapshot.current.match}
+          disabled={disabled}
+          onCancel={() => setDialog(null)}
+          onConfirm={async (shimpan) => {
+            if (await send({ type: 'setShimpan', shimpan })) setDialog(null);
           }}
         />
       )}
@@ -797,6 +820,84 @@ function HoldButton({
 }
 
 const UNLOAD_PRESETS = ['Loaded by mistake', 'Player not ready', 'Wrong lineup'];
+
+/** Who is refereeing the loaded match. Optional: it never blocks scoring. */
+function ShimpanStrip({
+  shimpan,
+  disabled,
+  onEdit,
+}: {
+  shimpan: Shimpan | null;
+  disabled: boolean;
+  onEdit: () => void;
+}) {
+  const name = (p: { name: string } | null) => p?.name ?? '—';
+  return (
+    <div className="mx-3 mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-2xl bg-neutral-900 px-4 py-2 text-base">
+      <span className="font-semibold text-neutral-400">Shimpan</span>
+      {shimpan ? (
+        <span className="min-w-0 flex-1">
+          <span className="text-neutral-400">Shushin</span> {name(shimpan.shushin)}
+          <span className="ml-3 text-neutral-400">Fukushin</span> {name(shimpan.fukushin[0])},{' '}
+          {name(shimpan.fukushin[1])}
+        </span>
+      ) : (
+        <span className="min-w-0 flex-1 text-neutral-500">Not noted (optional)</span>
+      )}
+      <SmallButton disabled={disabled} onClick={onEdit}>
+        {shimpan ? 'Change' : 'Add'}
+      </SmallButton>
+    </div>
+  );
+}
+
+function ShimpanDialog({
+  match,
+  disabled,
+  onCancel,
+  onConfirm,
+}: {
+  match: MatchSummary;
+  disabled: boolean;
+  onCancel: () => void;
+  onConfirm: (shimpan: ShimpanIds) => void;
+}) {
+  const [draft, setDraft] = useState(() => toShimpanIds(match.shimpan));
+  const [people, setPeople] = useState<PlayerDto[] | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/players')
+      .then((r) => r.json() as Promise<{ ok: boolean; data?: PlayerDto[] }>)
+      .then((r) => !cancelled && setPeople(r.data ?? []))
+      .catch(() => !cancelled && setLoadError('Could not load the list of shimpan'));
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  return (
+    <Modal title="Shimpan for this match" onCancel={onCancel}>
+      <p className="text-neutral-400">
+        Optional. If you're not sure who is refereeing, leave it; the admin can fill it in later.
+      </p>
+      {loadError && <p className="text-amber-300">{loadError}</p>}
+      <ShimpanFields
+        value={draft}
+        onChange={setDraft}
+        people={people ?? []}
+        competitors={matchCompetitors(match, people ?? [])}
+        selectClassName="w-full rounded-lg bg-neutral-800 px-3 py-3 text-lg"
+        disabled={people === null}
+      />
+      <DialogActions
+        confirmLabel="Save"
+        disabled={disabled || people === null}
+        onCancel={onCancel}
+        onConfirm={() => onConfirm(draft)}
+      />
+    </Modal>
+  );
+}
 
 function ReturnToQueueDialog({
   disabled,

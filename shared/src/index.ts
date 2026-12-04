@@ -1,5 +1,6 @@
 export * from './domain/types.js';
 export * from './domain/rules.js';
+export * from './domain/shimpan.js';
 export * from './timer/timer.js';
 export * from './timer/clock.js';
 export * from './events/events.js';

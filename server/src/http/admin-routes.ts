@@ -3,6 +3,7 @@ import {
   entryParamSchema,
   idParamSchema,
   setLineupSchema,
+  setShimpanSchema,
   setPlayersSchema,
   returnToQueueSchema,
   setResultSchema,
@@ -86,6 +87,10 @@ export function registerAdminRoutes(
   app.post('/api/tournament', async (req) => ok(admin.createTournament(req.body)));
   app.patch('/api/tournament', async (req) => ok(admin.updateTournament(req.body)));
   app.get('/api/courts/board', async () => ok(admin.courtBoard()));
+  app.put('/api/courts/:id/shimpan', async (req) => {
+    admin.setCourtShimpan(idOf(req), req.body);
+    return ok(null);
+  });
   app.put('/api/courts/:id/queue', async (req) => {
     admin.reorderQueue(idOf(req), req.body);
     return ok(null);
@@ -124,6 +129,11 @@ export function registerAdminRoutes(
   app.put('/api/matches/:id/lineup', async (req) => {
     const input = parse(setLineupSchema, req.body);
     unwrap(matches.adminSetLineup(idOf(req), input, input.note));
+    return ok(admin.getMatch(idOf(req)));
+  });
+  app.put('/api/matches/:id/shimpan', async (req) => {
+    const { note, ...ids } = parse(setShimpanSchema, req.body);
+    unwrap(matches.setShimpan(idOf(req), ids, 'admin', note));
     return ok(admin.getMatch(idOf(req)));
   });
   app.post('/api/matches/:id/return-to-queue', async (req) => {

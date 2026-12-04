@@ -1,4 +1,9 @@
 import {
+  courtLetter,
+  parseShimpanIds,
+  resolveShimpan,
+  setShimpanSchema,
+  shimpanIdList,
   describeOutcome,
   matchOutcome,
   matchProgress,
@@ -40,6 +45,7 @@ import {
   matchState,
   matchSummary,
   selectMatches,
+  shimpanPeople,
 } from './court-queries.js';
 import { advanceWinner } from './advance.js';
 import { normalizeQueue } from './queue.js';
@@ -77,6 +83,19 @@ export class AdminService {
       .where(eq(courts.tournamentId, id))
       .orderBy(asc(courts.number))
       .all();
+    const cho =
+      t.shimpanChoId === null
+        ? null
+        : (this.db
+            .select({
+              playerId: players.id,
+              name: players.name,
+              dojo: players.dojo,
+              rank: players.rank,
+            })
+            .from(players)
+            .where(eq(players.id, t.shimpanChoId))
+            .get() ?? null);
     return {
       id: t.id,
       name: t.name,
@@ -84,6 +103,7 @@ export class AdminService {
       current: t.id === currentId,
       courts: courtRows,
       pinRequired: this.opts.pinRequired,
+      shimpanCho: cho,
     };
   }
 
@@ -254,6 +274,13 @@ export class AdminService {
       if (input.name !== undefined) {
         tx.update(tournaments).set({ name: input.name }).where(eq(tournaments.id, t.id)).run();
       }
+      if (input.shimpanChoId !== undefined) {
+        if (input.shimpanChoId !== null) this.requirePlayerIn(t.id, input.shimpanChoId);
+        tx.update(tournaments)
+          .set({ shimpanChoId: input.shimpanChoId })
+          .where(eq(tournaments.id, t.id))
+          .run();
+      }
       const courtCount = input.courtCount;
       if (courtCount !== undefined) {
         const current = t.courts.length;
@@ -285,13 +312,25 @@ export class AdminService {
 
   courtBoard(): CourtBoardDto[] {
     const t = this.requireTournament();
-    return t.courts.map((court) => {
-      const row = this.db
-        .select({ currentMatchId: courts.currentMatchId })
+    const rows = new Map(
+      this.db
+        .select({
+          id: courts.id,
+          currentMatchId: courts.currentMatchId,
+          shimpanJson: courts.shimpanJson,
+        })
         .from(courts)
-        .where(eq(courts.id, court.id))
-        .get();
-      const currentId = row?.currentMatchId ?? null;
+        .where(eq(courts.tournamentId, t.id))
+        .all()
+        .map((c) => [c.id, c] as const),
+    );
+    const defaults = new Map(
+      [...rows.values()].map((c) => [c.id, parseShimpanIds(c.shimpanJson)] as const),
+    );
+    const person = shimpanPeople(this.db, [...defaults.values()]);
+    return t.courts.map((court) => {
+      const currentId = rows.get(court.id)?.currentMatchId ?? null;
+      const defaultShimpan = resolveShimpan(defaults.get(court.id) ?? null, person);
       const summary = currentId !== null ? matchSummary(this.db, currentId) : null;
       let current: CourtBoardDto['current'] = null;
       if (summary) {
@@ -305,8 +344,61 @@ export class AdminService {
             : null,
         };
       }
-      return { court, current, queue: courtQueue(this.db, court.id) };
+      return { court, defaultShimpan, current, queue: courtQueue(this.db, court.id) };
     });
+  }
+
+  /** The shimpan each match loaded on this court starts with. Matches already noted keep theirs. */
+  setCourtShimpan(courtId: number, raw: unknown): void {
+    const { note: _note, ...ids } = parse(setShimpanSchema, raw);
+    const court = this.db.select().from(courts).where(eq(courts.id, courtId)).get();
+    if (!court) throw notFound('Court');
+    const picked = shimpanIdList(ids).filter((x): x is number => x !== null);
+    if (new Set(picked).size !== picked.length) {
+      throw new HttpError(
+        400,
+        'VALIDATION',
+        'Each of the three shimpan must be a different person',
+      );
+    }
+    for (const id of picked) this.requirePlayerIn(court.tournamentId, id);
+    this.db
+      .update(courts)
+      .set({ shimpanJson: picked.length > 0 ? JSON.stringify(ids) : null })
+      .where(eq(courts.id, courtId))
+      .run();
+    this.opts.onChanged([]);
+  }
+
+  private requirePlayerIn(tournamentId: number, playerId: number): void {
+    const p = this.db.select().from(players).where(eq(players.id, playerId)).get();
+    if (!p || p.tournamentId !== tournamentId) throw notFound('Player');
+  }
+
+  /** Where a player is noted as a shimpan (a match or a court's defaults), if anywhere. */
+  private shimpanUse(tournamentId: number, playerId: number): string | null {
+    const has = (json: string | null) => {
+      const ids = parseShimpanIds(json);
+      return ids !== null && shimpanIdList(ids).includes(playerId);
+    };
+    const match = this.db
+      .select({
+        id: matches.id,
+        matchNumber: matches.matchNumber,
+        shimpanJson: matches.shimpanJson,
+      })
+      .from(matches)
+      .where(eq(matches.tournamentId, tournamentId))
+      .all()
+      .find((m) => has(m.shimpanJson));
+    if (match) return `a shimpan on match ${match.matchNumber ?? match.id}`;
+    const court = this.db
+      .select({ number: courts.number, shimpanJson: courts.shimpanJson })
+      .from(courts)
+      .where(eq(courts.tournamentId, tournamentId))
+      .all()
+      .find((c) => has(c.shimpanJson));
+    return court ? `a default shimpan on court ${courtLetter(court.number)}` : null;
   }
 
   // ---- players --------------------------------------------------------------
@@ -336,6 +428,7 @@ export class AdminService {
         dojo: input.dojo,
         rank: input.rank,
         notes: input.notes,
+        isShimpan: input.isShimpan ?? false,
         normalizedKey: key,
       })
       .returning()
@@ -356,6 +449,7 @@ export class AdminService {
         dojo: input.dojo,
         rank: input.rank,
         notes: input.notes,
+        isShimpan: input.isShimpan ?? existing.isShimpan,
         normalizedKey: key,
       })
       .where(eq(players.id, id))
@@ -379,6 +473,10 @@ export class AdminService {
       .get();
     if (team) {
       throw conflict('PLAYER_IN_TEAM', `${p.name} is on ${team.name}. Change that team first.`);
+    }
+    const use = this.shimpanUse(p.tournamentId, id);
+    if (use) {
+      throw conflict('PLAYER_IS_SHIMPAN', `${p.name} is noted as ${use}. Change that first.`);
     }
     this.db.transaction((tx) => {
       tx.delete(divisionEntries).where(eq(divisionEntries.playerId, id)).run();
@@ -926,7 +1024,15 @@ export class AdminService {
   }
 
   private toPlayerDto(p: typeof players.$inferSelect, matchCount: number): PlayerDto {
-    return { id: p.id, name: p.name, dojo: p.dojo, rank: p.rank, notes: p.notes, matchCount };
+    return {
+      id: p.id,
+      name: p.name,
+      dojo: p.dojo,
+      rank: p.rank,
+      notes: p.notes,
+      isShimpan: p.isShimpan,
+      matchCount,
+    };
   }
 }
 

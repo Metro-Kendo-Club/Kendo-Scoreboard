@@ -10,6 +10,7 @@ import {
   type Side,
   type TeamSize,
 } from '../domain/types.js';
+import { shimpanIdsSchema, type Shimpan, type ShimpanPerson } from '../domain/shimpan.js';
 import type { RosterTeam } from '../import/team-roster.js';
 import type { MatchProgress, TeamTally } from '../reducer/selectors.js';
 import type { CourtInfo, MatchSummary } from '../realtime/protocol.js';
@@ -35,6 +36,8 @@ export type CreateTournament = z.input<typeof createTournamentSchema>;
 export const updateTournamentSchema = z.object({
   name: name.optional(),
   courtCount: z.number().int().min(1).max(MAX_COURTS).optional(),
+  /** The tournament's head referee, from its players; null clears it. */
+  shimpanChoId: id.nullable().optional(),
 });
 export type UpdateTournament = z.input<typeof updateTournamentSchema>;
 
@@ -43,6 +46,8 @@ export const playerInputSchema = z.object({
   dojo: z.string().trim().max(100).default(''),
   rank: optionalText(20),
   notes: optionalText(500),
+  /** Can be picked as a shimpan. Omitted on update leaves it as it was. */
+  isShimpan: z.boolean().optional(),
 });
 export type PlayerInput = z.input<typeof playerInputSchema>;
 
@@ -270,6 +275,13 @@ export const setResultSchema = z.object({
 });
 export type SetResult = z.input<typeof setResultSchema>;
 
+/** A match's shimpan, or a court's default shimpan. */
+export const setShimpanSchema = shimpanIdsSchema.extend({
+  /** Kept in the match history with the change (matches only). */
+  note: z.string().trim().max(500).default(''),
+});
+export type SetShimpan = z.input<typeof setShimpanSchema>;
+
 export const returnToQueueSchema = z.object({
   reason: z.string().trim().min(1, 'A reason is required').max(500),
 });
@@ -306,6 +318,8 @@ export interface TournamentDto {
   courts: CourtInfo[];
   /** Whether an admin PIN is required for changes. */
   pinRequired: boolean;
+  /** The head referee of the tournament. */
+  shimpanCho: ShimpanPerson | null;
 }
 
 export interface PlayerDto {
@@ -314,6 +328,8 @@ export interface PlayerDto {
   dojo: string;
   rank: string | null;
   notes: string | null;
+  /** Can be picked as a shimpan (whether or not they also compete). */
+  isShimpan: boolean;
   /** Matches the player appears in; players in matches cannot be deleted. */
   matchCount: number;
 }
@@ -332,6 +348,7 @@ export interface DivisionDto {
 export interface AdminMatchDto extends MatchSummary {
   /** Team matches: who fights each position. */
   lineup: Lineup | null;
+  shimpan: Shimpan | null;
   /** Encho settings for this match when they differ from the division's. */
   encho: EnchoOverride | null;
   divisionId: number | null;
@@ -359,6 +376,8 @@ export interface AdminMatchDto extends MatchSummary {
 
 export interface CourtBoardDto {
   court: CourtInfo;
+  /** Who each new match on this court starts with as its shimpan. */
+  defaultShimpan: Shimpan | null;
   current: { match: MatchSummary; progress: MatchProgress; outcomeText: string | null } | null;
   queue: MatchSummary[];
 }

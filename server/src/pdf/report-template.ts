@@ -8,12 +8,16 @@ import {
   type MatchHistoryDto,
   type RulesConfig,
   type ScoreSummary,
+  type Shimpan,
+  type ShimpanPerson,
   type Side,
   type TeamMatchSummary,
 } from '@kendo/shared';
 
 export interface DivisionReport {
   tournamentName: string;
+  /** The tournament's head referee, if noted. */
+  shimpanCho?: ShimpanPerson | null;
   divisionName: string;
   rules: RulesConfig;
   bracket: BracketDto | null;
@@ -183,7 +187,15 @@ function teamMatchHtml(m: MatchHistoryDto, team: TeamMatchSummary): string {
         <th class="player"><span class="dot white"></span>${name(m.white, 'TBD')}</th></tr></thead>
       <tbody>${rows}</tbody>
     </table>
+    ${m.shimpan ? `<p class="shimpan">Shimpan: ${shimpanText(m.shimpan)}</p>` : ''}
   </article>`;
+}
+
+/** "Tanaka · Cruz, Reyes" (shushin · fukushin), or '' when nobody is noted. */
+function shimpanText(s: Shimpan | null): string {
+  if (!s) return '';
+  const n = (p: ShimpanPerson | null) => (p ? esc(p.name) : '–');
+  return `${n(s.shushin)} · ${n(s.fukushin[0])}, ${n(s.fukushin[1])}`;
 }
 
 function teamDetails(matches: MatchHistoryDto[]): string {
@@ -197,6 +209,8 @@ function teamDetails(matches: MatchHistoryDto[]): string {
 
 function resultsTable(matches: MatchHistoryDto[]): string {
   if (matches.length === 0) return '<p class="muted">No matches yet.</p>';
+  // Only when someone noted who refereed; otherwise the column would be empty.
+  const withShimpan = matches.some((m) => m.shimpan);
   const rows = matches
     .map((m) => {
       const w = m.status === 'completed' && m.winnerSide ? m[m.winnerSide] : null;
@@ -214,11 +228,12 @@ function resultsTable(matches: MatchHistoryDto[]): string {
         <td class="win">${w ? esc(w.name) : ''}</td>
         <td>${status}</td>
         <td class="score">${matchScoreHtml(m)}</td>
+        ${withShimpan ? `<td class="shimpan">${shimpanText(m.shimpan)}</td>` : ''}
       </tr>`;
     })
     .join('');
   return `<table class="results">
-    <thead><tr><th>No.</th><th>Round</th><th>Red</th><th>White</th><th>Winner</th><th>Result</th><th>Score (red – white)</th></tr></thead>
+    <thead><tr><th>No.</th><th>Round</th><th>Red</th><th>White</th><th>Winner</th><th>Result</th><th>Score (red – white)</th>${withShimpan ? '<th>Shimpan (shushin · fukushin)</th>' : ''}</tr></thead>
     <tbody>${rows}</tbody></table>`;
 }
 
@@ -302,12 +317,14 @@ export function renderDivisionReport(r: DivisionReport): string {
   .bouts .marks.red { text-align: right; }
   .bouts .end { width: 16mm; text-align: center; font-size: 8pt; color: #444; }
   .hansoku { font-size: .75em; color: #888; }
+  .shimpan { font-size: 8pt; color: #444; }
+  p.shimpan { margin: 1mm 0 0; }
   @media screen { body { padding: 10mm; max-width: ${size.width}mm; margin: 0 auto; } }
 </style></head>
 <body>
   <header>
     <div><div class="tournament">${esc(r.tournamentName)}</div><h1>${esc(r.divisionName)}</h1></div>
-    <div class="meta-line">${esc(rulesLine(r.rules))}<br>Generated ${esc(generated)}</div>
+    <div class="meta-line">${r.shimpanCho ? `Shimpan-cho: ${esc(r.shimpanCho.name)}<br>` : ''}${esc(rulesLine(r.rules))}<br>Generated ${esc(generated)}</div>
   </header>
   ${standings ? standingsHtml(standings) : ''}
   ${r.bracket ? bracketHtml(r.bracket, byId) : ''}

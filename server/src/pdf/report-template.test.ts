@@ -28,6 +28,7 @@ function match(
     roundLabel: round === 2 ? 'Final' : 'Semi-final',
     format: 'individual',
     lineup: null,
+    shimpan: null,
     encho: null,
     slot,
     started: winnerSide !== null,

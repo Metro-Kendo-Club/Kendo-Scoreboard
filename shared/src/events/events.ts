@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { rulesConfigSchema } from '../domain/rules.js';
+import { shimpanIdsSchema } from '../domain/shimpan.js';
 import {
   DECLARABLE_RESULT_TYPES,
   MATCH_FORMATS,
@@ -96,6 +97,14 @@ export const eventPayloadSchemas = {
       kind: z.literal('lineup_changed'),
       before: lineupIdsSchema,
       after: lineupIdsSchema,
+      note: z.string().max(500),
+    }),
+    /** The match's shushin and fukushin, noted or corrected at any time, even after it ended. */
+    z.object({
+      kind: z.literal('shimpan_changed'),
+      before: shimpanIdsSchema,
+      after: shimpanIdsSchema,
+      by: z.enum(['admin', 'operator']),
       note: z.string().max(500),
     }),
   ]),

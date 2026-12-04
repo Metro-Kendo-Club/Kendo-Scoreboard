@@ -10,9 +10,31 @@ interface Draft {
   dojo: string;
   rank: string;
   notes: string;
+  isShimpan: boolean;
 }
 
-const blank = (dojo = ''): Draft => ({ name: '', dojo, rank: '', notes: '' });
+const blank = (dojo = ''): Draft => ({ name: '', dojo, rank: '', notes: '', isShimpan: false });
+
+/** "Can be a shimpan" tick box; a player can both compete and judge. */
+function ShimpanCheckbox({
+  checked,
+  onChange,
+}: {
+  checked: boolean;
+  onChange: (v: boolean) => void;
+}) {
+  return (
+    <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm">
+      <input
+        type="checkbox"
+        className="size-4 accent-emerald-500"
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+      />
+      Shimpan (can referee matches)
+    </label>
+  );
+}
 
 export function PlayersTab({ players, version }: { players: PlayerDto[]; version: number }) {
   const [historyOf, setHistoryOf] = useState<number | null>(null);
@@ -29,7 +51,7 @@ export function PlayersTab({ players, version }: { players: PlayerDto[]; version
       try {
         await api('POST', '/api/players', { ...draft, allowDuplicate });
         // Keep the dojo: players are usually entered club by club.
-        setDraft(blank(draft.dojo));
+        setDraft({ ...blank(draft.dojo), isShimpan: draft.isShimpan });
       } catch (e) {
         if (e instanceof ApiFailure && e.code === 'DUPLICATE_PLAYER' && e.existing) {
           setDuplicate(e.existing);
@@ -88,6 +110,10 @@ export function PlayersTab({ players, version }: { players: PlayerDto[]; version
                 />
               </Field>
             </div>
+            <ShimpanCheckbox
+              checked={draft.isShimpan}
+              onChange={(isShimpan) => setDraft({ ...draft, isShimpan })}
+            />
             {duplicate && (
               <div className="rounded-lg border border-amber-500 bg-amber-500/10 p-3 text-sm">
                 <p className="mb-2">
@@ -179,6 +205,11 @@ function PlayerRow({
         <p className="font-semibold wrap-break-word">
           {player.name}
           {player.rank && <span className="ml-2 text-sm text-neutral-400">{player.rank}</span>}
+          {player.isShimpan && (
+            <span className="ml-2 rounded-full bg-sky-900/60 px-2 py-0.5 align-middle text-xs font-semibold text-sky-200">
+              Shimpan
+            </span>
+          )}
         </p>
         <p className="text-sm wrap-break-word text-neutral-400">
           {player.dojo || 'No dojo'}
@@ -220,6 +251,7 @@ function PlayerEditor({ player, onDone }: { player: PlayerDto; onDone: () => voi
     dojo: player.dojo,
     rank: player.rank ?? '',
     notes: player.notes ?? '',
+    isShimpan: player.isShimpan,
   });
   const save = useAction();
   return (
@@ -257,6 +289,12 @@ function PlayerEditor({ player, onDone }: { player: PlayerDto; onDone: () => voi
           value={draft.notes}
           onChange={(e) => setDraft({ ...draft, notes: e.target.value })}
         />
+        <div className="sm:col-span-4">
+          <ShimpanCheckbox
+            checked={draft.isShimpan}
+            onChange={(isShimpan) => setDraft({ ...draft, isShimpan })}
+          />
+        </div>
         <div className="flex gap-2 sm:col-span-4">
           <Button type="submit" size="sm" tone="primary" disabled={save.pending}>
             Save

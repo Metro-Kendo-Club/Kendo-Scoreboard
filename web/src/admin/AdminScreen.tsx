@@ -12,6 +12,7 @@ import {
   PlayersIcon,
   SetupIcon,
   TeamsIcon,
+  FlagIcon,
 } from './icons.js';
 import { ArchiveTab } from './ArchiveTab.js';
 import { BracketsTab } from './BracketsTab.js';
@@ -21,6 +22,7 @@ import { HistoryTab } from './HistoryTab.js';
 import { MatchesTab } from './MatchesTab.js';
 import { PlayersTab } from './PlayersTab.js';
 import { CreateTournamentForm, SetupTab } from './SetupTab.js';
+import { ShimpanTab } from './ShimpanTab.js';
 import { TeamsTab } from './TeamsTab.js';
 import { Button, Card, ErrorText, Field, inputClass, PageHeader, useAction } from './ui.js';
 import { useAdminData } from './useAdminData.js';
@@ -32,6 +34,7 @@ const TABS = [
   ['history', 'History'],
   ['players', 'Players'],
   ['teams', 'Teams'],
+  ['shimpan', 'Shimpan'],
   ['divisions', 'Divisions'],
   ['setup', 'Setup'],
   ['archive', 'Archive'],
@@ -90,6 +93,7 @@ const NAV: { group: string; items: { id: Tab; icon: ReactNode }[] }[] = [
     items: [
       { id: 'players', icon: <PlayersIcon /> },
       { id: 'teams', icon: <TeamsIcon /> },
+      { id: 'shimpan', icon: <FlagIcon /> },
       { id: 'divisions', icon: <DivisionsIcon /> },
     ],
   },
@@ -131,6 +135,11 @@ const PAGES: Record<Tab, { title: string; description: string }> = {
   teams: {
     title: 'Teams',
     description: 'Teams and their rosters (senpo to taisho) for each team division.',
+  },
+  shimpan: {
+    title: 'Shimpan',
+    description:
+      "The shimpan-cho, who can referee, and each court's default shimpan. Change a single match's shimpan from its match editor.",
   },
   divisions: {
     title: 'Divisions',
@@ -288,6 +297,8 @@ function Admin() {
                 <PlayersTab players={data.players} version={version} />
               ) : tab === 'teams' ? (
                 <TeamsTab divisions={data.divisions} players={data.players} teams={data.teams} />
+              ) : tab === 'shimpan' ? (
+                <ShimpanTab tournament={t} players={data.players} board={data.board} />
               ) : tab === 'divisions' ? (
                 <DivisionsTab divisions={data.divisions} />
               ) : (

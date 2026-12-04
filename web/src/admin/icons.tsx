@@ -146,3 +146,11 @@ export const CloseIcon = (p: IconProps) => (
     <path d="m6 6 12 12" />
   </Svg>
 );
+
+/** A shimpan's flag. */
+export const FlagIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M5 21V4" />
+    <path d="M5 4h12l-2 4 2 4H5" />
+  </Svg>
+);
