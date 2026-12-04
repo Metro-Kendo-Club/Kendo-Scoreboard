@@ -54,6 +54,12 @@ export function DisplayScreen({ courtNumber }: { courtNumber: number }) {
 
 type View = NonNullable<ReturnType<typeof matchView>>;
 
+/**
+ * Long names wrap instead of being cut off; on the team screen, where every row has a
+ * fixed share of the height, they also step down a size so two lines still fit.
+ */
+const isLong = (name: string | undefined, chars: number) => (name?.length ?? 0) > chars;
+
 function LiveMatch({ courtNumber, view }: { courtNumber: number; view: View }) {
   return (
     <>
@@ -71,7 +77,7 @@ function LiveMatch({ courtNumber, view }: { courtNumber: number; view: View }) {
             </span>
           )}
           {view.outcomeText && view.progress === 'decided' && (
-            <span className="truncate text-[min(3.5vw,6vh)] leading-tight font-black text-amber-400">
+            <span className="text-center text-[min(3.5vw,6vh)] leading-tight font-black text-balance wrap-break-word text-amber-400">
               {view.outcomeText}
             </span>
           )}
@@ -98,7 +104,9 @@ function FinishedMatch({
         <SidePanel side={view.white} />
       </div>
       <footer className="flex h-[30vh] flex-col items-center justify-center gap-[2vh] bg-neutral-950">
-        <span className="text-[5vw] font-black text-amber-400">{view.outcomeText}</span>
+        <span className="px-[2vw] text-center text-[min(5vw,8vh)] leading-tight font-black text-balance wrap-break-word text-amber-400">
+          {view.outcomeText}
+        </span>
         {next && <NextLine next={next} />}
       </footer>
     </>
@@ -148,17 +156,21 @@ function TeamMatch({
   return (
     <>
       <Header courtNumber={courtNumber} match={view.match} />
-      <div className="grid h-[10vh] grid-cols-[1fr_auto_1fr] items-center bg-neutral-950 text-[min(3.4vw,5.5vh)] font-black">
-        <span className="truncate bg-aka px-[2vw] leading-[10vh]">
+      <div className="grid min-h-[10vh] shrink-0 grid-cols-[1fr_auto_1fr] items-stretch bg-neutral-950 font-black">
+        <span
+          className={`flex min-w-0 items-center bg-aka px-[2vw] py-[1vh] leading-tight text-balance wrap-break-word ${teamNameSize(view.red.competitor?.name)}`}
+        >
           {view.red.competitor?.name ?? 'Red'}
         </span>
-        <span className="tabular px-[2vw] text-center leading-none">
+        <span className="tabular self-center px-[2vw] text-center text-[min(3.4vw,5.5vh)] leading-none">
           {team.tally.red.wins}–{team.tally.white.wins}
           <span className="block text-[min(1.6vw,2.6vh)] font-semibold text-neutral-400">
             wins · ippon {team.tally.red.ippon}–{team.tally.white.ippon}
           </span>
         </span>
-        <span className="truncate bg-shiro px-[2vw] text-right leading-[10vh] text-black">
+        <span
+          className={`flex min-w-0 items-center justify-end bg-shiro px-[2vw] py-[1vh] text-right leading-tight text-balance wrap-break-word text-black ${teamNameSize(view.white.competitor?.name)}`}
+        >
           {view.white.competitor?.name ?? 'White'}
         </span>
       </div>
@@ -179,7 +191,7 @@ function TeamMatch({
       <ScoreSheet team={team} />
       {banner && (
         <footer className="flex min-h-[12vh] flex-col items-center justify-center gap-[0.5vh] bg-neutral-950 py-[1.5vh]">
-          <span className="truncate text-[min(3.5vw,6vh)] leading-tight font-black text-amber-400">
+          <span className="px-[2vw] text-center text-[min(3.5vw,6vh)] leading-tight font-black text-balance wrap-break-word text-amber-400">
             {banner}
           </span>
           {next && <NextLine next={next} />}
@@ -189,15 +201,22 @@ function TeamMatch({
   );
 }
 
+const teamNameSize = (name: string | undefined) =>
+  isLong(name, 22) ? 'text-[min(2.6vw,4.2vh)]' : 'text-[min(3.4vw,5.5vh)]';
+
 function BoutSide({ side, name }: { side: SideView; name: string | undefined }) {
   const red = side.side === 'red';
   return (
     <section
-      className={`flex min-w-0 flex-col items-center justify-center gap-[1.5vh] px-[2vw] ${
+      className={`flex min-h-0 min-w-0 flex-col items-center justify-center gap-[1.5vh] overflow-hidden px-[2vw] ${
         red ? 'bg-aka-dark text-white' : 'bg-neutral-200 text-black'
       }`}
     >
-      <p className="w-full truncate text-center text-[min(4.5vw,7.5vh)] leading-tight font-black">
+      <p
+        className={`w-full text-center leading-tight font-black text-balance wrap-break-word ${
+          isLong(name, 18) ? 'text-[min(3.2vw,5.5vh)]' : 'text-[min(4.5vw,7.5vh)]'
+        }`}
+      >
         {name ?? '—'}
       </p>
       <div className="flex h-[11vh] items-center gap-[1.2vw]">
@@ -222,9 +241,9 @@ function BoutSide({ side, name }: { side: SideView; name: string | undefined }) 
 function ScoreSheet({ team }: { team: TeamView }) {
   const name = (row: TeamView['rows'][number], side: Side) => (
     <span
-      className={`truncate ${side === 'white' ? 'text-right' : ''} ${
-        row.result?.winner === side ? 'font-black' : 'text-neutral-400'
-      }`}
+      className={`min-w-0 leading-tight wrap-break-word ${side === 'white' ? 'text-right' : ''} ${
+        isLong(row[side]?.name, 24) ? 'text-[0.85em]' : ''
+      } ${row.result?.winner === side ? 'font-black' : 'text-neutral-400'}`}
     >
       {row[side]?.name ?? '—'}
     </span>
@@ -300,12 +319,12 @@ function SidePanel({ side }: { side: SideView }) {
       }`}
     >
       <div className="w-full text-center">
-        <p className="truncate text-[min(6vw,10vh)] leading-tight font-black">
+        <p className="text-[min(6vw,10vh)] leading-tight font-black text-balance wrap-break-word">
           {side.competitor?.name ?? (red ? 'Red' : 'White')}
         </p>
         {side.competitor?.dojo && (
           <p
-            className={`truncate text-[min(2.6vw,4.5vh)] ${red ? 'text-red-100' : 'text-neutral-600'}`}
+            className={`text-[min(2.6vw,4.5vh)] text-balance wrap-break-word ${red ? 'text-red-100' : 'text-neutral-600'}`}
           >
             {side.competitor.dojo}
           </p>
