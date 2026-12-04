@@ -1,17 +1,29 @@
 import { ApiFailure } from './api.js';
 import { Button, ErrorText, useAction } from './ui.js';
 
-/** "PDF" downloads the division report; "Print view" opens it as a page to print. */
-export function ReportButtons({ divisionId }: { divisionId: number }) {
+/**
+ * "PDF" downloads the division report (or its paper score sheets for the matches not played
+ * yet); "Print view" opens it as a page to print.
+ */
+export function ReportButtons({
+  divisionId,
+  path = 'report',
+  label,
+}: {
+  divisionId: number;
+  path?: 'report' | 'score-sheets';
+  label?: string;
+}) {
   const pdf = useAction();
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div role="group" aria-label={label} className="flex flex-wrap items-center gap-2">
+      {label && <span className="text-sm text-neutral-400">{label}</span>}
       <Button
         size="sm"
         disabled={pdf.pending}
         onClick={() =>
           pdf.run(async () => {
-            const res = await fetch(`/api/divisions/${divisionId}/report.pdf`);
+            const res = await fetch(`/api/divisions/${divisionId}/${path}.pdf`);
             if (!res.ok) {
               const body = (await res.json().catch(() => null)) as {
                 error?: { code: string; message: string };
@@ -37,7 +49,7 @@ export function ReportButtons({ divisionId }: { divisionId: number }) {
       </Button>
       <a
         className="rounded-lg px-3 py-2 text-sm font-semibold text-neutral-300 hover:bg-neutral-800"
-        href={`/api/divisions/${divisionId}/report`}
+        href={`/api/divisions/${divisionId}/${path}`}
         target="_blank"
         rel="noreferrer"
       >

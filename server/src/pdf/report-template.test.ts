@@ -1,6 +1,7 @@
 import { DEFAULT_RULES, type BracketDto, type MatchHistoryDto } from '@kendo/shared';
 import { describe, expect, it } from 'vitest';
 import { bracketStandings, pageSize, renderDivisionReport, scoreHtml } from './report-template.js';
+import { renderScoreSheets, unplayedMatches } from './score-sheets.js';
 
 const person = (id: number, name: string) => ({
   entryId: id,
@@ -257,5 +258,57 @@ describe('team matches in the report', () => {
     expect(html).toContain('>Chuken<');
     expect(html).toContain('>×<');
     expect(html).toContain('<span class="hansoku">▲</span>');
+  });
+});
+
+describe('renderScoreSheets', () => {
+  const done = match(1, 1, 0, 'Sato', 'Ito', 'red');
+  const courtB = { ...match(2, 1, 1, 'Kato', 'Mori'), courtNumber: 2 };
+  const final = {
+    ...match(3, 2, 0, null, null),
+    courtNumber: 1,
+    from: {
+      red: { id: 1, matchNumber: 1, loser: false },
+      white: { id: 2, matchNumber: 2, loser: false },
+    },
+  };
+  const teams: MatchHistoryDto = {
+    ...match(4, 1, 0, 'Metro A', 'Rizal B'),
+    format: 'team',
+    roundLabel: 'Round 1',
+    pool: 'Pool A',
+    lineup: {
+      red: [{ playerId: 7, name: 'Tanaka', rank: '3 dan' }, null, null],
+      white: [null, null, null],
+    },
+  };
+  const html = renderScoreSheets({
+    tournamentName: 'Metro Ken Cup',
+    divisionName: 'Open',
+    rules: DEFAULT_RULES,
+    teamSize: 5,
+    matches: [done, courtB, final, teams],
+    generatedAt: new Date(0),
+  });
+
+  it('covers only unfinished matches, court by court, a new page per court', () => {
+    expect(unplayedMatches([done, courtB, final, teams]).map((m) => m.id)).toEqual([3, 2, 4]);
+    expect(html).not.toContain('Sato');
+    expect(html).toContain('3 matches not played yet');
+    expect(html.match(/class="sheet new-court"/g)).toHaveLength(2);
+  });
+
+  it('names sides that are not decided yet by the match they come from', () => {
+    expect(html).toContain('Winner of #1');
+    expect(html).toContain('Winner of #2');
+  });
+
+  it('gives team matches a row per position of their lineup and a daihyosen row', () => {
+    const sheet = html.slice(html.indexOf('#4'));
+    expect(sheet).toContain('Metro A');
+    expect(sheet).toContain('Tanaka');
+    for (const pos of ['Senpo', 'Chuken', 'Taisho', 'Daihyosen']) expect(sheet).toContain(pos);
+    expect(sheet).not.toContain('Jiho');
+    expect(sheet).toContain('Hikiwake');
   });
 });

@@ -198,4 +198,18 @@ export function registerAdminRoutes(
       .header('content-disposition', `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`)
       .send(pdf);
   });
+  // Paper score sheets for the matches not played yet.
+  app.get('/api/divisions/:id/score-sheets', async (req, reply) =>
+    reply
+      .type('text/html; charset=utf-8')
+      .header('cache-control', 'no-cache')
+      .send(reports.sheetsHtml(idOf(req))),
+  );
+  app.get('/api/divisions/:id/score-sheets.pdf', async (req, reply) => {
+    const { filename, pdf } = await reports.sheetsPdfFile(idOf(req));
+    return reply
+      .type('application/pdf')
+      .header('content-disposition', `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`)
+      .send(pdf);
+  });
 }
