@@ -87,6 +87,8 @@ export interface BoutRowView {
   active: boolean;
   /** The bout went to encho. */
   encho: boolean;
+  /** Empty circles per side, as on the paper sheet: the fusensho winner's ippon. */
+  fusensho: Record<Side, number>;
 }
 
 export interface TeamView {
@@ -219,6 +221,11 @@ function teamView(state: MatchState, bout: BoutState, completed: boolean): TeamV
       endMark: result ? endMark(result) : null,
       active: !completed && i === state.activeBout,
       encho: !b.daihyosen && b.phase === 'encho',
+      fusensho: {
+        red: result?.reason === 'Fusensho' && result.winner === 'red' ? state.rules.pointsToWin : 0,
+        white:
+          result?.reason === 'Fusensho' && result.winner === 'white' ? state.rules.pointsToWin : 0,
+      },
     };
   };
   const rows = state.bouts.map(toRow);

@@ -518,6 +518,12 @@ function LineupStrip({ view, team }: { view: MatchView; team: TeamView }) {
           {p.symbol}
         </span>
       ))}
+      {Array.from({ length: row.fusensho[side] }, (_, i) => (
+        <span
+          key={`f${i}`}
+          className="inline-flex size-[1.5em] rounded-full border border-current align-middle"
+        />
+      ))}
       {'▲'.repeat(row.hansoku[side])}
     </>
   );

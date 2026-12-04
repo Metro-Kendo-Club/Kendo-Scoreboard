@@ -245,6 +245,12 @@ function ScoreSheet({ team }: { team: TeamView }) {
           {p.symbol}
         </span>
       ))}
+      {Array.from({ length: row.fusensho[side] }, (_, i) => (
+        <span
+          key={`f${i}`}
+          className="inline-flex size-[1.6em] rounded-full border-[0.15em] border-current"
+        />
+      ))}
       {row.hansoku[side] > 0 && (
         <span className="mx-[0.5vw] text-amber-300">{'▲'.repeat(row.hansoku[side])}</span>
       )}

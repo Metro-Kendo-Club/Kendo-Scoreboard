@@ -168,6 +168,8 @@ describe('matchView for team matches', () => {
       ['Taisho', 'C', 'Z'],
     ]);
     expect(v.team!.rows[1]!.endMark).toBe('Fusensho');
+    expect(v.team!.rows[1]!.fusensho).toEqual({ red: 0, white: 2 });
+    expect(v.team!.rows[0]!.fusensho).toEqual({ red: 0, white: 0 });
     expect(v.team!.tally.white).toEqual({ wins: 1, ippon: 2 });
 
     // Senpo red wins 2-0: scoring stops before the bout is finished.
