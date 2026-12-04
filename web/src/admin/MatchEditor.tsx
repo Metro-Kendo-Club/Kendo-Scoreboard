@@ -4,6 +4,7 @@ import {
   positionLabel,
   sideName,
   teamPositions,
+  toShimpanIds,
   type AdminMatchDto,
   type EntryDto,
   type PlayerDto,
@@ -11,6 +12,7 @@ import {
   type TeamDto,
 } from '@kendo/shared';
 import { useEffect, useState } from 'react';
+import { matchCompetitors, ShimpanFields } from '../components/ShimpanFields.js';
 import { api } from './api.js';
 import { Button, ErrorText, Field, inputClass, Modal, useAction } from './ui.js';
 
@@ -42,12 +44,67 @@ export function MatchEditor({ match, onClose }: { match: AdminMatchDto; onClose:
       {waiting && match.format !== 'team' && match.divisionId !== null && (
         <PlayersEditor match={match} divisionId={match.divisionId} onDone={onClose} />
       )}
+      <ShimpanEditor match={match} onDone={onClose} />
       {match.red && match.white ? (
         <ResultEditor match={match} onDone={onClose} />
       ) : (
         <p className="text-sm text-neutral-400">A result can be set once both players are known.</p>
       )}
     </Modal>
+  );
+}
+
+/** The match's shushin and fukushin: before, during or after it, for the record. */
+function ShimpanEditor({ match, onDone }: { match: AdminMatchDto; onDone: () => void }) {
+  const [draft, setDraft] = useState(() => toShimpanIds(match.shimpan));
+  const [note, setNote] = useState('');
+  const [players, setPlayers] = useState<PlayerDto[] | null>(null);
+  const save = useAction();
+  const load = useAction();
+  const runLoad = load.run;
+  useEffect(() => {
+    void runLoad(async () => setPlayers(await api<PlayerDto[]>('GET', '/api/players')));
+  }, [runLoad]);
+  return (
+    <section className="flex flex-col gap-3 rounded-xl border border-neutral-800 p-3">
+      <h3 className="font-semibold">Shimpan</h3>
+      <p className="text-sm text-neutral-400">
+        Who refereed this match. Can be filled in or corrected at any time, even after the match;
+        each change is kept in the match history.
+      </p>
+      <ErrorText error={load.error} />
+      <ShimpanFields
+        value={draft}
+        onChange={setDraft}
+        people={players ?? []}
+        competitors={matchCompetitors(match, players ?? [])}
+        selectClassName={inputClass}
+        disabled={players === null}
+      />
+      <Field label="Note (optional, kept in the match history)">
+        <input
+          className={inputClass}
+          value={note}
+          placeholder="e.g. From the shimpan table's sheet"
+          onChange={(e) => setNote(e.target.value)}
+        />
+      </Field>
+      <ErrorText error={save.error} />
+      <div>
+        <Button
+          tone="primary"
+          disabled={save.pending || players === null}
+          onClick={async () => {
+            const ok = await save.run(() =>
+              api('PUT', `/api/matches/${match.id}/shimpan`, { ...draft, note }),
+            );
+            if (ok) onDone();
+          }}
+        >
+          Save shimpan
+        </Button>
+      </div>
+    </section>
   );
 }
 

@@ -13,6 +13,7 @@ const base: MatchHistoryDto = {
   roundLabel: 'Semi-final',
   format: 'individual',
   lineup: null,
+  shimpan: null,
   encho: null,
   slot: 0,
   started: true,
@@ -58,8 +59,12 @@ describe('csvCell', () => {
 
 describe('historyCsv', () => {
   it('writes one row per match that reads back exactly', () => {
+    const sensei = (playerId: number, name: string) => ({ playerId, name, dojo: '', rank: null });
     const csv = historyCsv([
-      base,
+      {
+        ...base,
+        shimpan: { shushin: sensei(10, 'Ono'), fukushin: [null, sensei(11, 'Reyes')] },
+      },
       {
         ...base,
         id: 2,
@@ -93,6 +98,9 @@ describe('historyCsv', () => {
       '2',
       'Yes',
       '2026-10-19 14:05:09',
+      'Ono',
+      '', // a fukushin nobody noted stays blank, and the next one keeps its column
+      'Reyes',
     ]);
     expect(waiting?.slice(8, 12)).toEqual(['Waiting', '', '', '']);
   });

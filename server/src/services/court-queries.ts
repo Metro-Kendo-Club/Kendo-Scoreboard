@@ -1,6 +1,11 @@
 import {
   enchoOverrideSchema,
+  parseShimpanIds,
   projectMatch,
+  resolveShimpan,
+  shimpanIdList,
+  type ShimpanIds,
+  type ShimpanPerson,
   roundLabel,
   teamScore,
   type CompetitorInfo,
@@ -87,6 +92,32 @@ function resolveLineups(db: Executor, rows: { lineupJson: string | null }[]) {
   );
 }
 
+/** Name, dojo and rank of each player id in `ids`, for showing shimpan. */
+export function shimpanPeople(
+  db: Executor,
+  ids: (ShimpanIds | null)[],
+): (playerId: number) => ShimpanPerson | undefined {
+  const wanted = [
+    ...new Set(ids.flatMap((s) => (s ? shimpanIdList(s) : [])).filter((x) => x !== null)),
+  ];
+  const byId = new Map(
+    wanted.length === 0
+      ? []
+      : db
+          .select({
+            playerId: players.id,
+            name: players.name,
+            dojo: players.dojo,
+            rank: players.rank,
+          })
+          .from(players)
+          .where(inArray(players.id, wanted))
+          .all()
+          .map((p) => [p.playerId, p] as const),
+  );
+  return (id) => byId.get(id);
+}
+
 /** Matches with player, division and court details, in queue order. */
 export function selectMatches(db: Executor, where: SQL | undefined): AdminMatchDto[] {
   const rows = db
@@ -96,6 +127,7 @@ export function selectMatches(db: Executor, where: SQL | undefined): AdminMatchD
       pool: matches.pool,
       stateJson: matches.stateJson,
       lineupJson: matches.lineupJson,
+      shimpanJson: matches.shimpanJson,
       rulesOverrideJson: matches.rulesOverrideJson,
       redTeamId: matches.redTeamId,
       redTeamName: redTeam.name,
@@ -141,6 +173,8 @@ export function selectMatches(db: Executor, where: SQL | undefined): AdminMatchD
     .orderBy(sql`${matches.queuePosition} is null`, asc(matches.queuePosition), asc(matches.id))
     .all();
   const lineups = resolveLineups(db, rows);
+  const shimpanIds = rows.map((r) => parseShimpanIds(r.shimpanJson));
+  const person = shimpanPeople(db, shimpanIds);
   // Earlier matches whose winners or losers fill each side.
   const ids = rows.map((r) => r.id);
   const fromRows =
@@ -175,6 +209,7 @@ export function selectMatches(db: Executor, where: SQL | undefined): AdminMatchD
     return {
       format: r.format,
       lineup: lineups[i] ?? null,
+      shimpan: resolveShimpan(shimpanIds[i] ?? null, person),
       encho: override?.success ? override.data : null,
       id: r.id,
       matchNumber: r.matchNumber,
@@ -244,6 +279,7 @@ const toSummary = (m: AdminMatchDto): MatchSummary => ({
   red: m.red,
   white: m.white,
   lineup: m.lineup,
+  shimpan: m.shimpan,
 });
 
 export function matchSummary(db: Db, matchId: number): MatchSummary | null {

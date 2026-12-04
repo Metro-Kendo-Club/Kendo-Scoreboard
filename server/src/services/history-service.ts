@@ -92,10 +92,20 @@ export class HistoryService {
         .all()
         .map((c) => [c.id, c.number]),
     );
+    const names = new Map(
+      this.db
+        .select({ id: players.id, name: players.name })
+        .from(players)
+        .innerJoin(matches, eq(matches.tournamentId, players.tournamentId))
+        .where(eq(matches.id, matchId))
+        .all()
+        .map((p) => [p.id, p.name]),
+    );
     const events = describeEvents(loadMatchEvents(this.db, matchId), {
       red: m.red,
       white: m.white,
       courtNumber: (id) => courtNumbers.get(id) ?? null,
+      personName: (id) => names.get(id) ?? null,
     });
     return { match: this.withScore(m), events };
   }

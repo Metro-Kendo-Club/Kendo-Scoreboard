@@ -1,3 +1,4 @@
+import { formatShimpan } from '../domain/shimpan.js';
 import {
   SIDES,
   courtLetter,
@@ -155,6 +156,8 @@ export interface EventContext {
   white: CompetitorInfo | null;
   /** Court number for a court id, if known. */
   courtNumber?: (courtId: number) => number | null;
+  /** A player's name by id, for shimpan changes. */
+  personName?: (playerId: number) => string | null;
 }
 
 const TECHNIQUE_NAMES = { men: 'men', kote: 'kote', do: 'do', tsuki: 'tsuki' } as const;
@@ -221,6 +224,12 @@ function describeOne(e: MatchEvent, ctx: EventContext, bySeq: Map<number, MatchE
       if (e.payload.kind === 'set_result') {
         const o = e.payload.outcome;
         return `Admin set result: ${who(ctx, o.winner)} wins${o.reason ? ` (${o.reason})` : ''}`;
+      }
+      if (e.payload.kind === 'shimpan_changed') {
+        const { before, after, by, note } = e.payload;
+        const name = (id: number) => ctx.personName?.(id) ?? `player #${id}`;
+        const was = before.shushin !== null || before.fukushin.some((x) => x !== null);
+        return `${by === 'admin' ? 'Admin' : 'Operator'} noted the shimpan: ${formatShimpan(after, name)}${was ? ` (was ${formatShimpan(before, name)})` : ''}${note ? ` (${note})` : ''}`;
       }
       if (e.payload.kind === 'lineup_changed') {
         const { before, after } = e.payload;

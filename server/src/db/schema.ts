@@ -24,6 +24,10 @@ export const tournaments = sqliteTable('tournaments', {
   createdAt: createdAt(),
   /** When it was created or last reopened; the most recent one is the current tournament. */
   activatedAt: integer('activated_at').notNull().default(0),
+  /** The head referee: one of the tournament's players. */
+  shimpanChoId: integer('shimpan_cho_id').references((): AnySQLiteColumn => players.id, {
+    onDelete: 'set null',
+  }),
 });
 
 export const courts = sqliteTable(
@@ -38,6 +42,8 @@ export const courts = sqliteTable(
     currentMatchId: integer('current_match_id').references((): AnySQLiteColumn => matches.id, {
       onDelete: 'set null',
     }),
+    /** Default shimpan (ShimpanIds) that each match loaded here starts with. */
+    shimpanJson: text('shimpan_json'),
   },
   (t) => [uniqueIndex('courts_tournament_number_uq').on(t.tournamentId, t.number)],
 );
@@ -75,6 +81,8 @@ export const players = sqliteTable(
     dojo: text('dojo').notNull().default(''),
     rank: text('rank'),
     notes: text('notes'),
+    /** Can be picked as a shimpan, whether or not they also compete. */
+    isShimpan: integer('is_shimpan', { mode: 'boolean' }).notNull().default(false),
     /** Lower-cased, accent- and whitespace-normalized "name|dojo" for duplicate detection. */
     normalizedKey: text('normalized_key').notNull(),
     createdAt: createdAt(),
@@ -174,6 +182,11 @@ export const matches = sqliteTable(
     label: text('label'),
     /** Pool (round-robin) matches: the pool's name. Team draws are allowed in pools. */
     pool: text('pool'),
+    /**
+     * The match's shushin and fukushin (ShimpanIds). Kept on the row rather than in the
+     * projected state, which a return to the queue clears. Changes are logged as events.
+     */
+    shimpanJson: text('shimpan_json'),
     /** Encho settings that override the division's for this match, e.g. per stage. */
     rulesOverrideJson: text('rules_override_json'),
     /** Where the winner goes. */

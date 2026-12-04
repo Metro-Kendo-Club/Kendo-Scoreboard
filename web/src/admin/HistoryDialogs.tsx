@@ -67,6 +67,13 @@ export function MatchLogDialog({
               </span>
             )}
           </p>
+          {m.shimpan && (
+            <p className="text-neutral-300">
+              <span className="text-neutral-400">Shimpan:</span> shushin{' '}
+              {m.shimpan.shushin?.name ?? '—'}; fukushin {m.shimpan.fukushin[0]?.name ?? '—'},{' '}
+              {m.shimpan.fukushin[1]?.name ?? '—'}
+            </p>
+          )}
         </div>
       )}
       {m?.team && (

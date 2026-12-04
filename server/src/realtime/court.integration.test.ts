@@ -5,11 +5,15 @@ import {
   activeBout,
   scoreOf,
   timerValueMs,
+  type AdminMatchDto,
   type ClientToServerEvents,
   type CourtSnapshot,
+  type MatchLogDto,
   type OperatorCommand,
   type OperatorCommandInput,
+  type PlayerDto,
   type ServerToClientEvents,
+  type Shimpan,
 } from '@kendo/shared';
 import { eq } from 'drizzle-orm';
 import { io as connect, type Socket } from 'socket.io-client';
@@ -364,5 +368,102 @@ describe('removing a match from the queue', () => {
     expect(
       await op.c.emitWithAck('match:dequeue', { matchId: first!, clientCmdId: cmdId() }),
     ).toMatchObject({ ok: false });
+  });
+});
+
+describe('shimpan', () => {
+  const rest = async <T = unknown>(method: string, path: string, body?: unknown) => {
+    const res = await fetch(`${url}${path}`, {
+      method,
+      headers: body === undefined ? {} : { 'content-type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    return (await res.json()) as { ok: boolean; data: T; error?: { code: string } };
+  };
+  const names = (s: Shimpan | null | undefined) => [
+    s?.shushin?.name ?? null,
+    ...(s?.fukushin ?? []).map((f) => f?.name ?? null),
+  ];
+
+  it('starts a match with the court defaults, keeps them through a return to queue, and logs later corrections', async () => {
+    const players = (await rest<PlayerDto[]>('GET', '/api/players')).data;
+    const id = (name: string) => players.find((p) => p.name === name)!.id;
+    const [sato, cruz, lim] = [id('Hiroshi Sato'), id('Liza Cruz'), id('Daniel Lim')];
+    // Someone who is only there to judge.
+    const ono = (
+      await rest<PlayerDto>('POST', '/api/players', {
+        name: 'Ono Sensei',
+        dojo: 'Guest',
+        isShimpan: true,
+      })
+    ).data;
+    expect(ono.isShimpan).toBe(true);
+
+    // Court 1's defaults; the same person twice is refused.
+    expect(
+      (await rest('PUT', '/api/courts/1/shimpan', { shushin: sato, fukushin: [sato, cruz] })).error,
+    ).toMatchObject({ code: 'VALIDATION' });
+    expect(
+      (await rest('PUT', '/api/courts/1/shimpan', { shushin: sato, fukushin: [cruz, null] })).ok,
+    ).toBe(true);
+
+    const op = await operatorWithLoadedMatch();
+    const joined = await op.c.emitWithAck('court:join', { courtNumber: 1, role: 'operator' });
+    expect(joined.ok && names(joined.data.current?.match.shimpan)).toEqual([
+      'Hiroshi Sato',
+      'Liza Cruz',
+      null,
+    ]);
+
+    // The operator fills in the second fukushin while the match is live; scoring is untouched.
+    expect(
+      await send(op.c, op.matchId, { type: 'score', side: 'red', technique: 'men' }),
+    ).toMatchObject({ ok: true });
+    const changed = nextState(
+      op.c,
+      (s) => s.current?.match.shimpan?.fukushin[1]?.name === 'Daniel Lim',
+    );
+    expect(
+      await send(op.c, op.matchId, {
+        type: 'setShimpan',
+        shimpan: { shushin: sato, fukushin: [cruz, lim] },
+      }),
+    ).toMatchObject({ ok: true });
+    const after = await changed;
+    expect(bout(after).points).toHaveLength(1);
+
+    // Return to queue clears the score but not who judged it.
+    await send(op.c, op.matchId, { type: 'returnToQueue', reason: 'Player not ready' });
+    const m = (await rest<AdminMatchDto[]>('GET', '/api/matches')).data.find(
+      (x) => x.id === op.matchId,
+    );
+    expect(names(m?.shimpan)).toEqual(['Hiroshi Sato', 'Liza Cruz', 'Daniel Lim']);
+
+    // Loading it again does not overwrite what was noted with the court defaults.
+    await op.c.emitWithAck('match:load', { matchId: op.matchId, clientCmdId: cmdId() });
+    await rest('PUT', `/api/matches/${op.matchId}/result`, { winner: 'red', reason: 'No show' });
+
+    // An admin corrects it after the match ended.
+    const fixed = await rest<AdminMatchDto>('PUT', `/api/matches/${op.matchId}/shimpan`, {
+      shushin: ono.id,
+      fukushin: [cruz, lim],
+      note: 'From the shimpan table sheet',
+    });
+    expect(names(fixed.data.shimpan)).toEqual(['Ono Sensei', 'Liza Cruz', 'Daniel Lim']);
+    expect(fixed.data.status).toBe('completed');
+
+    const log = (await rest<MatchLogDto>('GET', `/api/matches/${op.matchId}/log`)).data.events.map(
+      (e) => e.text,
+    );
+    expect(log.filter((t) => t.includes('shimpan'))).toEqual([
+      'Operator noted the shimpan: shushin Hiroshi Sato; fukushin Liza Cruz, — (Court A defaults)',
+      'Operator noted the shimpan: shushin Hiroshi Sato; fukushin Liza Cruz, Daniel Lim (was shushin Hiroshi Sato; fukushin Liza Cruz, —)',
+      'Admin noted the shimpan: shushin Ono Sensei; fukushin Liza Cruz, Daniel Lim (was shushin Hiroshi Sato; fukushin Liza Cruz, Daniel Lim) (From the shimpan table sheet)',
+    ]);
+
+    // A shimpan on a match can't be deleted from the players list.
+    expect((await rest('DELETE', `/api/players/${ono.id}`)).error).toMatchObject({
+      code: 'PLAYER_IS_SHIMPAN',
+    });
   });
 });

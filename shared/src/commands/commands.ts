@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { shimpanIdsSchema } from '../domain/shimpan.js';
 import { DECLARABLE_RESULT_TYPES, SIDES, TECHNIQUES } from '../domain/types.js';
 
 /**
@@ -55,6 +56,8 @@ export const operatorCommandSchema = z.discriminatedUnion('type', [
     type: z.literal('returnToQueue'),
     reason: z.string().trim().min(1).max(500),
   }),
+  /** Note who the shimpan are; never needed to score. */
+  z.object({ ...base, type: z.literal('setShimpan'), shimpan: shimpanIdsSchema }),
 ]);
 
 export type OperatorCommand = z.infer<typeof operatorCommandSchema>;
