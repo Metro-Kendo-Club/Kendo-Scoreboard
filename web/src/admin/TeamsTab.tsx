@@ -144,10 +144,10 @@ function TeamCard({
         editing ? 'border-emerald-500/60 ring-1 ring-emerald-500/30' : 'border-neutral-800'
       }`}
     >
-      <header className="flex items-center justify-between gap-2 border-b border-neutral-800 py-2 pr-2 pl-4">
-        <div className="min-w-0">
-          <h3 className="truncate font-semibold text-white">{team.name}</h3>
-          <div className="flex flex-wrap gap-1.5 empty:hidden [&:not(:empty)]:mt-1">
+      <header className="flex flex-col gap-1 border-b border-neutral-800 py-2 pr-2 pl-4">
+        <h3 className="pr-2 font-semibold wrap-break-word text-white">{team.name}</h3>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap gap-1.5 empty:hidden">
             {editing && <Badge tone="green">Editing</Badge>}
             {filled < labels.length && (
               <Badge tone="amber">
@@ -160,23 +160,23 @@ function TeamCard({
               </Badge>
             )}
           </div>
-        </div>
-        <div className="flex shrink-0 gap-1">
-          <Button size="sm" tone="ghost" disabled={editing} onClick={onEdit}>
-            Edit
-          </Button>
-          <Button
-            size="sm"
-            tone="ghost"
-            disabled={del.pending || team.matchCount > 0}
-            title={team.matchCount > 0 ? `${team.name} is in a match` : `Delete ${team.name}`}
-            onClick={() =>
-              window.confirm(`Delete ${team.name}?`) &&
-              del.run(() => api('DELETE', `/api/teams/${team.id}`))
-            }
-          >
-            Delete
-          </Button>
+          <div className="ml-auto flex shrink-0 gap-1">
+            <Button size="sm" tone="ghost" disabled={editing} onClick={onEdit}>
+              Edit
+            </Button>
+            <Button
+              size="sm"
+              tone="ghost"
+              disabled={del.pending || team.matchCount > 0}
+              title={team.matchCount > 0 ? `${team.name} is in a match` : `Delete ${team.name}`}
+              onClick={() =>
+                window.confirm(`Delete ${team.name}?`) &&
+                del.run(() => api('DELETE', `/api/teams/${team.id}`))
+              }
+            >
+              Delete
+            </Button>
+          </div>
         </div>
       </header>
       <ol className="flex flex-col gap-0.5 px-4 py-2.5 text-sm">
@@ -188,7 +188,7 @@ function TeamCard({
                 {label}
               </span>
               {m ? (
-                <span className="min-w-0 flex-1 truncate">
+                <span className="min-w-0 flex-1 wrap-break-word">
                   {m.name}
                   {m.rank && <span className="ml-1.5 text-xs text-neutral-400">{m.rank}</span>}
                 </span>

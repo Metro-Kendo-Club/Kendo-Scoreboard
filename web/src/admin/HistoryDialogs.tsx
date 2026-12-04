@@ -135,13 +135,13 @@ export function PlayerHistoryDialog({
                       #{m.matchNumber}
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate">
+                      <span className="block wrap-break-word">
                         vs {m.opponent?.name ?? 'TBD'}
                         <span className="ml-2 text-xs text-neutral-400">
                           as {m.side === 'red' ? 'Red' : 'White'}
                         </span>
                       </span>
-                      <span className="block truncate text-xs text-neutral-400">
+                      <span className="block text-xs wrap-break-word text-neutral-400">
                         {m.divisionName}
                         {m.roundLabel && ` · ${m.roundLabel}`}
                         {m.score && (

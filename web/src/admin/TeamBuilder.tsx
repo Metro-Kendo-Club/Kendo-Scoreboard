@@ -121,7 +121,7 @@ export function TeamBuilder({
                   <span className="w-16 shrink-0 text-neutral-400">{label}</span>
                   {p ? (
                     <>
-                      <span className="min-w-0 flex-1 truncate font-semibold">
+                      <span className="min-w-0 flex-1 font-semibold wrap-break-word">
                         {p.name}
                         {p.rank && (
                           <span className="ml-1.5 font-normal text-neutral-400">{p.rank}</span>
@@ -196,8 +196,8 @@ export function TeamBuilder({
                         onChange={() => toggle(p.id)}
                       />
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate font-semibold">{p.name}</span>
-                        <span className="block truncate text-xs text-neutral-400">
+                        <span className="block font-semibold wrap-break-word">{p.name}</span>
+                        <span className="block text-xs wrap-break-word text-neutral-400">
                           {[p.dojo, p.rank].filter(Boolean).join(' · ') || '—'}
                         </span>
                       </span>
@@ -206,7 +206,11 @@ export function TeamBuilder({
                           {labels[picked.indexOf(p.id)]}
                         </span>
                       ) : (
-                        other && <span className="text-xs text-amber-300">on {other}</span>
+                        other && (
+                          <span className="max-w-1/2 text-right text-xs text-amber-300">
+                            on {other}
+                          </span>
+                        )
                       )}
                     </label>
                   </li>

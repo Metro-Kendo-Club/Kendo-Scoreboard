@@ -57,9 +57,9 @@ function TournamentList({ version }: { version: number }) {
             key={t.id}
             className="flex flex-wrap items-center gap-x-6 gap-y-3 rounded-xl bg-neutral-950/60 p-4 ring-1 ring-neutral-800"
           >
-            <div className="min-w-0 flex-1">
+            <div className="min-w-0 grow">
               <p className="flex items-center gap-2 text-lg font-semibold">
-                <span className="truncate">{t.name}</span>
+                <span className="min-w-0 wrap-break-word">{t.name}</span>
                 {t.current && <Badge tone="green">Current</Badge>}
               </p>
               <p className="text-sm text-neutral-400">
@@ -185,8 +185,8 @@ function PastTournament({ id }: { id: number }) {
         <a href="#archive" className="text-sm font-semibold text-emerald-400 hover:underline">
           ← All tournaments
         </a>
-        <div className="min-w-0 flex-1">
-          <h2 className="truncate text-2xl font-bold">{tournament?.name ?? 'Loading…'}</h2>
+        <div className="min-w-0 grow">
+          <h2 className="text-2xl font-bold wrap-break-word">{tournament?.name ?? 'Loading…'}</h2>
           {tournament && (
             <p className="text-sm text-neutral-400">
               {dateOf(tournament.createdAt)} · read-only archive
@@ -330,8 +330,8 @@ function ArchivedPlayers({ players }: { players: PlayerDto[] }) {
                 className="flex w-full items-center gap-3 px-2 py-2 text-left hover:bg-neutral-800"
               >
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate font-semibold">{p.name}</span>
-                  <span className="block truncate text-sm text-neutral-400">
+                  <span className="block font-semibold wrap-break-word">{p.name}</span>
+                  <span className="block text-sm wrap-break-word text-neutral-400">
                     {p.dojo || 'No dojo'} · {p.matchCount} match{p.matchCount === 1 ? '' : 'es'}
                   </span>
                 </span>
