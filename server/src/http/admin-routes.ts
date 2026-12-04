@@ -198,15 +198,16 @@ export function registerAdminRoutes(
       .header('content-disposition', `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`)
       .send(pdf);
   });
-  // Paper score sheets for the matches not played yet.
+  // Paper score sheets for the matches not played yet, or blank ones with ?blank=1.
+  const blankOf = (req: { query: unknown }) => (req.query as { blank?: string }).blank === '1';
   app.get('/api/divisions/:id/score-sheets', async (req, reply) =>
     reply
       .type('text/html; charset=utf-8')
       .header('cache-control', 'no-cache')
-      .send(reports.sheetsHtml(idOf(req))),
+      .send(reports.sheetsHtml(idOf(req), blankOf(req))),
   );
   app.get('/api/divisions/:id/score-sheets.pdf', async (req, reply) => {
-    const { filename, pdf } = await reports.sheetsPdfFile(idOf(req));
+    const { filename, pdf } = await reports.sheetsPdfFile(idOf(req), blankOf(req));
     return reply
       .type('application/pdf')
       .header('content-disposition', `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`)

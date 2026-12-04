@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { ApiFailure } from './api.js';
 import { Button, ErrorText, useAction } from './ui.js';
 
@@ -9,10 +10,16 @@ export function ReportButtons({
   divisionId,
   path = 'report',
   label,
+  query = '',
+  children,
 }: {
   divisionId: number;
   path?: 'report' | 'score-sheets';
   label?: string;
+  /** Added to both links, e.g. "?blank=1". */
+  query?: string;
+  /** Options shown after the buttons. */
+  children?: ReactNode;
 }) {
   const pdf = useAction();
   return (
@@ -23,7 +30,7 @@ export function ReportButtons({
         disabled={pdf.pending}
         onClick={() =>
           pdf.run(async () => {
-            const res = await fetch(`/api/divisions/${divisionId}/${path}.pdf`);
+            const res = await fetch(`/api/divisions/${divisionId}/${path}.pdf${query}`);
             if (!res.ok) {
               const body = (await res.json().catch(() => null)) as {
                 error?: { code: string; message: string };
@@ -49,12 +56,13 @@ export function ReportButtons({
       </Button>
       <a
         className="rounded-lg px-3 py-2 text-sm font-semibold text-neutral-300 hover:bg-neutral-800"
-        href={`/api/divisions/${divisionId}/${path}`}
+        href={`/api/divisions/${divisionId}/${path}${query}`}
         target="_blank"
         rel="noreferrer"
       >
         Print view
       </a>
+      {children}
       <ErrorText error={pdf.error} />
     </div>
   );

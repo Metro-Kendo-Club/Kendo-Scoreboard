@@ -45,6 +45,7 @@ export function BracketsTab({
   version: number;
 }) {
   const [divisionId, setDivisionId] = useState<number | null>(null);
+  const [blankSheets, setBlankSheets] = useState(false);
   const selected = divisions.find((d) => d.id === divisionId) ?? divisions[0] ?? null;
 
   if (!selected) return <Empty>Create a division first (Divisions tab).</Empty>;
@@ -68,7 +69,22 @@ export function BracketsTab({
           </Field>
         </div>
         <ReportButtons divisionId={selected.id} label="Report" />
-        <ReportButtons divisionId={selected.id} path="score-sheets" label="Score sheets" />
+        <ReportButtons
+          divisionId={selected.id}
+          path="score-sheets"
+          label="Score sheets"
+          query={blankSheets ? '?blank=1' : ''}
+        >
+          <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="size-4 accent-emerald-500"
+              checked={blankSheets}
+              onChange={(e) => setBlankSheets(e.target.checked)}
+            />
+            Blank
+          </label>
+        </ReportButtons>
       </div>
       <DivisionBracket
         key={selected.id}

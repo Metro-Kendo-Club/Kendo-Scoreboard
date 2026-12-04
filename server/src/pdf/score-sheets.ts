@@ -4,6 +4,7 @@ import {
   teamPositions,
   type CompetitorInfo,
   type LineupMember,
+  type MatchFormat,
   type MatchHistoryDto,
   type RulesConfig,
   type ShimpanPerson,
@@ -18,12 +19,18 @@ export interface ScoreSheetsData {
   rules: RulesConfig;
   /** Positions per team, for team matches whose lineup is not set yet. */
   teamSize: TeamSize;
+  format: MatchFormat;
+  /** Empty sheets to fill in by hand, for matches the app does not know about. */
+  blank?: boolean;
   /** Every match in the division; the sheets cover the ones not finished yet. */
   matches: MatchHistoryDto[];
   generatedAt: Date;
 }
 
-/** Not finished yet, so it needs a paper sheet: grouped by court, in queue order. */
+/**
+ * Not finished yet, so it needs a paper sheet: grouped by court, then by match number so a
+ * volunteer can find a match in the pile. (Queue order would put the match on court last.)
+ */
 export function unplayedMatches(matches: MatchHistoryDto[]): MatchHistoryDto[] {
   const last = Number.MAX_SAFE_INTEGER;
   return matches
@@ -31,7 +38,6 @@ export function unplayedMatches(matches: MatchHistoryDto[]): MatchHistoryDto[] {
     .sort(
       (a, b) =>
         (a.courtNumber ?? last) - (b.courtNumber ?? last) ||
-        (a.queuePosition ?? last) - (b.queuePosition ?? last) ||
         (a.matchNumber ?? last) - (b.matchNumber ?? last),
     );
 }
@@ -39,12 +45,12 @@ export function unplayedMatches(matches: MatchHistoryDto[]): MatchHistoryDto[] {
 const write = '<span class="write"></span>';
 
 /** Who fills a side: the name, or where they come from with a line to write the name. */
-function sideName(m: MatchHistoryDto, side: Side): string {
+function sideName(m: SheetMatch, side: Side): string {
   const c: CompetitorInfo | null = m[side];
   if (c) return `${esc(c.name)}${c.dojo ? ` <span class="dojo">${esc(c.dojo)}</span>` : ''}`;
   const f = m.from[side];
-  const from = f ? `${f.loser ? 'Loser' : 'Winner'} of #${f.matchNumber ?? f.id}` : 'TBD';
-  return `<span class="muted">${esc(from)}</span> ${write}`;
+  if (!f) return write;
+  return `<span class="muted">${f.loser ? 'Loser' : 'Winner'} of #${f.matchNumber ?? f.id}</span> ${write}`;
 }
 
 const member = (p: LineupMember | null | undefined) =>
@@ -63,7 +69,37 @@ function row(label: string, red: string, white: string): string {
 
 const box = (label: string) => `<span class="check">${esc(label)}</span>`;
 
-function sheetHtml(m: MatchHistoryDto, size: TeamSize, newCourt: boolean): string {
+/** What a sheet shows of a match; a blank sheet has none of it. */
+type SheetMatch = Pick<
+  MatchHistoryDto,
+  | 'format'
+  | 'matchNumber'
+  | 'pool'
+  | 'roundLabel'
+  | 'courtNumber'
+  | 'status'
+  | 'red'
+  | 'white'
+  | 'from'
+  | 'lineup'
+  | 'shimpan'
+>;
+
+const blankMatch = (format: MatchFormat): SheetMatch => ({
+  format,
+  matchNumber: null,
+  pool: null,
+  roundLabel: null,
+  courtNumber: null,
+  status: 'scheduled',
+  red: null,
+  white: null,
+  from: { red: null, white: null },
+  lineup: null,
+  shimpan: null,
+});
+
+function sheetHtml(m: SheetMatch, size: TeamSize, newPage: boolean, blank: boolean): string {
   const team = m.format === 'team';
   const stage = [m.pool, m.roundLabel].filter((s, i, all) => s && all.indexOf(s) === i).join(' · ');
   const court =
@@ -76,14 +112,15 @@ function sheetHtml(m: MatchHistoryDto, size: TeamSize, newCourt: boolean): strin
         row(labels[i] ?? `Bout ${i + 1}`, member(m.lineup?.red[i]), member(m.lineup?.white[i])),
       ).join('') + row('Daihyosen', write, write)
     : row('Shiai', sideName(m, 'red'), sideName(m, 'white'));
-  const winner = `${box('Red')}${box('White')}${team && m.pool ? box('Hikiwake') : ''}`;
+  // Only pool team matches may be drawn; a blank sheet may be for one.
+  const winner = `${box('Red')}${box('White')}${team && (m.pool || blank) ? box('Hikiwake') : ''}`;
   const ended = team
     ? `Wins <span class="num-box"></span>–<span class="num-box"></span> · Ippon <span class="num-box"></span>–<span class="num-box"></span>`
     : ['Points', 'Lead at time', 'Encho', 'Hantei', 'Fusensho / Kiken'].map(box).join('');
-  return `<article class="sheet${newCourt ? ' new-court' : ''}">
+  return `<article class="sheet${newPage ? ' new-page' : ''}">
     <div class="sheet-head">
-      <span class="no">${m.matchNumber !== null ? `#${m.matchNumber}` : 'Match'}</span>
-      <span class="stage">${esc(stage)}${m.status === 'in_progress' ? ' <span class="live">On court now</span>' : ''}</span>
+      <span class="no">${m.matchNumber !== null ? `#${m.matchNumber}` : `No. ${write}`}</span>
+      <span class="stage">${stage ? esc(stage) : `<span class="muted">Stage</span> ${write}`}${m.status === 'in_progress' ? ' <span class="live">On court now</span>' : ''}</span>
       <span class="court">${court}</span>
     </div>
     <table class="grid${team ? '' : ' single'}">
@@ -112,7 +149,10 @@ function sheetHtml(m: MatchHistoryDto, size: TeamSize, newCourt: boolean): strin
 
 /** Printable paper score sheets, one per match not finished yet, as backup for the courts. */
 export function renderScoreSheets(d: ScoreSheetsData): string {
-  const list = unplayedMatches(d.matches);
+  // One page of blank sheets, to print as many copies as needed.
+  const list: SheetMatch[] = d.blank
+    ? Array.from({ length: d.format === 'team' ? 1 : 2 }, () => blankMatch(d.format))
+    : unplayedMatches(d.matches);
   const generated = d.generatedAt.toLocaleString('en-GB', {
     day: 'numeric',
     month: 'short',
@@ -121,7 +161,15 @@ export function renderScoreSheets(d: ScoreSheetsData): string {
     minute: '2-digit',
   });
   const sheets = list
-    .map((m, i) => sheetHtml(m, d.teamSize, i > 0 && m.courtNumber !== list[i - 1]?.courtNumber))
+    // Team sheets get a page each; individual ones share pages until the court changes.
+    .map((m, i) =>
+      sheetHtml(
+        m,
+        d.teamSize,
+        i > 0 && (m.format === 'team' || m.courtNumber !== list[i - 1]?.courtNumber),
+        d.blank ?? false,
+      ),
+    )
     .join('');
 
   return `<!doctype html>
@@ -129,7 +177,7 @@ export function renderScoreSheets(d: ScoreSheetsData): string {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(d.tournamentName)} – ${esc(d.divisionName)} – score sheets</title>
 <style>
-  @page { size: A4 portrait; margin: 10mm; }
+  @page { size: A4 landscape; margin: 10mm; }
   * { box-sizing: border-box; }
   body { margin: 0; font: 10pt/1.3 "Segoe UI", system-ui, Roboto, "Noto Sans", "Noto Sans JP", sans-serif; color: #111; background: #fff; }
   header { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #111; padding-bottom: 2mm; margin-bottom: 2mm; }
@@ -141,7 +189,7 @@ export function renderScoreSheets(d: ScoreSheetsData): string {
   .dojo { color: #666; font-size: .85em; }
   .write { display: inline-block; min-width: 30mm; border-bottom: .3mm solid #555; height: 1.1em; vertical-align: bottom; }
   .sheet { break-inside: avoid; border: .4mm solid #111; border-radius: 1.5mm; padding: 2mm 3mm 2.5mm; margin-bottom: 5mm; }
-  .sheet.new-court { break-before: page; }
+  .sheet.new-page { break-before: page; }
   .sheet-head { display: flex; align-items: baseline; gap: 4mm; margin-bottom: 1.5mm; }
   .sheet-head .no { font-size: 16pt; font-weight: 800; }
   .sheet-head .stage { flex: 1; font-size: 11pt; font-weight: 600; }
@@ -149,16 +197,16 @@ export function renderScoreSheets(d: ScoreSheetsData): string {
   .sheet-head .court b { font-size: 16pt; }
   .live { font-size: 8pt; font-weight: 700; border: .3mm solid #111; border-radius: 1mm; padding: 0 1.5mm; margin-left: 2mm; vertical-align: middle; }
   table.grid { width: 100%; border-collapse: collapse; table-layout: fixed; }
-  .c-fouls { width: 11mm; } .c-points { width: 28mm; } .c-mid { width: 28mm; }
+  .c-fouls { width: 14mm; } .c-points { width: 44mm; } .c-mid { width: 30mm; }
   .grid th, .grid td { border: .3mm solid #888; padding: .8mm 1.5mm; }
   .grid .sides th { font-size: 11pt; text-align: left; padding: 1.2mm 2mm; }
   .grid .sides th:nth-child(2) { border: none; }
   .grid .sides .aka { border-left: 3mm solid #c8102e; }
   .grid .sides .shiro { text-align: right; border-right: 3mm solid #bbb; }
   .grid .cols th { font-size: 7.5pt; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: #555; text-align: center; }
-  .grid tbody td { height: 11mm; }
-  .grid.single tbody td { height: 16mm; }
-  .grid .player { font-size: 10pt; }
+  .grid tbody td { height: 16mm; }
+  .grid.single tbody td { height: 22mm; }
+  .grid .player { font-size: 11pt; }
   .grid .player.red { text-align: right; }
   .grid .mid { text-align: center; vertical-align: top; background: #f4f4f4; }
   .grid .pos { font-size: 7.5pt; text-transform: uppercase; letter-spacing: .04em; color: #444; }
@@ -168,12 +216,12 @@ export function renderScoreSheets(d: ScoreSheetsData): string {
   .check::before { content: ""; display: inline-block; width: 3.2mm; height: 3.2mm; border: .3mm solid #111; margin-right: 1mm; vertical-align: -.4mm; }
   .num-box { display: inline-block; width: 8mm; height: 5.5mm; border: .3mm solid #111; vertical-align: middle; margin: 0 .8mm; }
   .empty { font-size: 12pt; margin-top: 10mm; }
-  @media screen { body { padding: 10mm; max-width: 210mm; margin: 0 auto; } }
+  @media screen { body { padding: 10mm; max-width: 297mm; margin: 0 auto; } }
 </style></head>
 <body>
   <header>
     <div><div class="tournament">${esc(d.tournamentName)}</div><h1>${esc(d.divisionName)} · score sheets</h1></div>
-    <div class="meta-line">${esc(rulesLine(d.rules))}<br>${list.length} match${list.length === 1 ? '' : 'es'} not played yet · generated ${esc(generated)}</div>
+    <div class="meta-line">${esc(rulesLine(d.rules))}<br>${d.blank ? 'Blank sheets' : `${list.length} match${list.length === 1 ? '' : 'es'} not played yet`} · generated ${esc(generated)}</div>
   </header>
   <p class="legend">Points: M men · K kote · D do · T tsuki · H from hansoku — circle the first point. ▲ one per hansoku. Between the points: E encho · Hantei · × hikiwake, or write Fusensho / Kiken.</p>
   ${sheets || '<p class="empty">Every match in this division has been played.</p>'}

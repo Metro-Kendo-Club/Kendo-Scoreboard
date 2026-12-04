@@ -1,4 +1,4 @@
-import { rulesConfigSchema, type TeamSize } from '@kendo/shared';
+import { rulesConfigSchema, type MatchFormat, type TeamSize } from '@kendo/shared';
 import { eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { divisions, players, tournaments } from '../db/schema.js';
@@ -29,22 +29,26 @@ export class ReportService {
   }
 
   /** Paper score sheets for the matches not played yet, a backup for the courts. */
-  sheetsHtml(divisionId: number): string {
-    return renderScoreSheets(this.data(divisionId));
+  sheetsHtml(divisionId: number, blank: boolean): string {
+    return renderScoreSheets({ ...this.data(divisionId), blank });
   }
 
-  async sheetsPdfFile(divisionId: number): Promise<{ filename: string; pdf: Buffer }> {
+  async sheetsPdfFile(
+    divisionId: number,
+    blank: boolean,
+  ): Promise<{ filename: string; pdf: Buffer }> {
     const data = this.data(divisionId);
-    const pdf = await this.pdf.render(renderScoreSheets(data));
-    return { filename: `${fileStem(data)} - score sheets.pdf`, pdf };
+    const pdf = await this.pdf.render(renderScoreSheets({ ...data, blank }));
+    return { filename: `${fileStem(data)} - ${blank ? 'blank ' : ''}score sheets.pdf`, pdf };
   }
 
-  private data(divisionId: number): DivisionReport & { teamSize: TeamSize } {
+  private data(divisionId: number): DivisionReport & { teamSize: TeamSize; format: MatchFormat } {
     const d = this.db.select().from(divisions).where(eq(divisions.id, divisionId)).get();
     if (!d) throw notFound('Division');
     const t = this.db.select().from(tournaments).where(eq(tournaments.id, d.tournamentId)).get();
     return {
       teamSize: d.teamSize as TeamSize,
+      format: d.format,
       tournamentName: t?.name ?? '',
       shimpanCho: t?.shimpanChoId
         ? (this.db
