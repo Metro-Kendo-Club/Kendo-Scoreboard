@@ -284,6 +284,9 @@ export const setShimpanSchema = shimpanIdsSchema.extend({
 });
 export type SetShimpan = z.input<typeof setShimpanSchema>;
 
+/** Preset reasons offered by the operator and admin "Return to queue" forms. */
+export const RETURN_TO_QUEUE_REASONS = ['Loaded by mistake', 'Player not ready', 'Wrong lineup'];
+
 export const returnToQueueSchema = z.object({
   reason: z.string().trim().min(1, 'A reason is required').max(500),
 });

@@ -4,6 +4,7 @@ import {
   formatClock,
   matchView,
   positionLabel,
+  RETURN_TO_QUEUE_REASONS,
   sideName,
   teamPositions,
   type Lineup,
@@ -810,8 +811,6 @@ function HoldButton({
   );
 }
 
-const UNLOAD_PRESETS = ['Loaded by mistake', 'Player not ready', 'Wrong lineup'];
-
 /** Who is refereeing the loaded match. Optional: it never blocks scoring. */
 function ShimpanStrip({
   shimpan,
@@ -910,7 +909,7 @@ function ReturnToQueueDialog({
         recorded so far are cleared; it starts fresh when loaded again.
       </p>
       <div className="flex flex-wrap gap-2">
-        {UNLOAD_PRESETS.map((r) => (
+        {RETURN_TO_QUEUE_REASONS.map((r) => (
           <SmallButton key={r} onClick={() => setReason(r)}>
             {r}
           </SmallButton>
