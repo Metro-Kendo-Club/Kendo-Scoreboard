@@ -1,10 +1,11 @@
-import { rulesConfigSchema } from '@kendo/shared';
+import { rulesConfigSchema, type TeamSize } from '@kendo/shared';
 import { eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { divisions, players, tournaments } from '../db/schema.js';
 import { notFound } from '../http/errors.js';
 import type { PdfRenderer } from '../pdf/pdf-renderer.js';
 import { renderDivisionReport, type DivisionReport } from '../pdf/report-template.js';
+import { renderScoreSheets } from '../pdf/score-sheets.js';
 import type { BracketService } from './bracket-service.js';
 import type { HistoryService } from './history-service.js';
 
@@ -24,15 +25,26 @@ export class ReportService {
   async pdfFile(divisionId: number): Promise<{ filename: string; pdf: Buffer }> {
     const data = this.data(divisionId);
     const pdf = await this.pdf.render(renderDivisionReport(data));
-    const safe = (s: string) => s.replace(/[^\p{L}\p{N} _.-]+/gu, '').trim() || 'report';
-    return { filename: `${safe(data.tournamentName)} - ${safe(data.divisionName)}.pdf`, pdf };
+    return { filename: `${fileStem(data)}.pdf`, pdf };
   }
 
-  private data(divisionId: number): DivisionReport {
+  /** Paper score sheets for the matches not played yet, a backup for the courts. */
+  sheetsHtml(divisionId: number): string {
+    return renderScoreSheets(this.data(divisionId));
+  }
+
+  async sheetsPdfFile(divisionId: number): Promise<{ filename: string; pdf: Buffer }> {
+    const data = this.data(divisionId);
+    const pdf = await this.pdf.render(renderScoreSheets(data));
+    return { filename: `${fileStem(data)} - score sheets.pdf`, pdf };
+  }
+
+  private data(divisionId: number): DivisionReport & { teamSize: TeamSize } {
     const d = this.db.select().from(divisions).where(eq(divisions.id, divisionId)).get();
     if (!d) throw notFound('Division');
     const t = this.db.select().from(tournaments).where(eq(tournaments.id, d.tournamentId)).get();
     return {
+      teamSize: d.teamSize as TeamSize,
       tournamentName: t?.name ?? '',
       shimpanCho: t?.shimpanChoId
         ? (this.db
@@ -54,3 +66,6 @@ export class ReportService {
     };
   }
 }
+
+const safe = (s: string) => s.replace(/[^\p{L}\p{N} _.-]+/gu, '').trim() || 'report';
+const fileStem = (d: DivisionReport) => `${safe(d.tournamentName)} - ${safe(d.divisionName)}`;

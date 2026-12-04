@@ -59,7 +59,7 @@ export function bracketStandings(
   };
 }
 
-const esc = (s: string | null | undefined) =>
+export const esc = (s: string | null | undefined) =>
   (s ?? '').replace(
     /[&<>"']/g,
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string,
@@ -75,7 +75,7 @@ export function pageSize(bracket: BracketDto | null): { width: number; height: n
   return { width: 297, height: Math.ceil(needed + 20) };
 }
 
-function rulesLine(r: RulesConfig): string {
+export function rulesLine(r: RulesConfig): string {
   const encho = !r.enchoEnabled
     ? 'no encho'
     : r.enchoTimeMs === null

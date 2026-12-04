@@ -67,7 +67,8 @@ export function BracketsTab({
             </select>
           </Field>
         </div>
-        <ReportButtons divisionId={selected.id} />
+        <ReportButtons divisionId={selected.id} label="Report" />
+        <ReportButtons divisionId={selected.id} path="score-sheets" label="Score sheets" />
       </div>
       <DivisionBracket
         key={selected.id}
