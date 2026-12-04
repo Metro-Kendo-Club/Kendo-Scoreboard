@@ -266,11 +266,19 @@ describe('renderScoreSheets', () => {
   const courtB = { ...match(2, 1, 1, 'Kato', 'Mori'), courtNumber: 2 };
   const final = {
     ...match(3, 2, 0, null, null),
+    matchNumber: 6,
     courtNumber: 1,
+    queuePosition: 0,
     from: {
       red: { id: 1, matchNumber: 1, loser: false },
       white: { id: 2, matchNumber: 2, loser: false },
     },
+  };
+  // On court now, so it has left the queue (queuePosition null) but must not go to the back.
+  const live: MatchHistoryDto = {
+    ...match(5, 1, 0, 'Abe', 'Ono'),
+    courtNumber: 1,
+    status: 'in_progress',
   };
   const teams: MatchHistoryDto = {
     ...match(4, 1, 0, 'Metro A', 'Rizal B'),
@@ -287,15 +295,20 @@ describe('renderScoreSheets', () => {
     divisionName: 'Open',
     rules: DEFAULT_RULES,
     teamSize: 5,
-    matches: [done, courtB, final, teams],
+    format: 'individual',
+    matches: [done, courtB, final, teams, live],
     generatedAt: new Date(0),
   });
 
-  it('covers only unfinished matches, court by court, a new page per court', () => {
-    expect(unplayedMatches([done, courtB, final, teams]).map((m) => m.id)).toEqual([3, 2, 4]);
+  it('covers only unfinished matches, court by court in match number order', () => {
+    expect(unplayedMatches([done, courtB, final, teams, live]).map((m) => m.id)).toEqual([
+      5, 3, 2, 4,
+    ]);
     expect(html).not.toContain('Sato');
-    expect(html).toContain('3 matches not played yet');
-    expect(html.match(/class="sheet new-court"/g)).toHaveLength(2);
+    expect(html).toContain('4 matches not played yet');
+    expect(html).toContain('On court now');
+    // A new page for court B, and one for the team match.
+    expect(html.match(/class="sheet new-page"/g)).toHaveLength(2);
   });
 
   it('names sides that are not decided yet by the match they come from', () => {
@@ -310,5 +323,25 @@ describe('renderScoreSheets', () => {
     for (const pos of ['Senpo', 'Chuken', 'Taisho', 'Daihyosen']) expect(sheet).toContain(pos);
     expect(sheet).not.toContain('Jiho');
     expect(sheet).toContain('Hikiwake');
+  });
+
+  it('prints a page of blank sheets in the division format when asked', () => {
+    const blank = renderScoreSheets({
+      tournamentName: 'Metro Ken Cup',
+      divisionName: 'Teams',
+      rules: DEFAULT_RULES,
+      teamSize: 3,
+      format: 'team',
+      blank: true,
+      matches: [courtB, teams],
+      generatedAt: new Date(0),
+    });
+    expect(blank.match(/<article/g)).toHaveLength(1);
+    expect(blank).not.toContain('Kato');
+    expect(blank).not.toContain('Metro A');
+    for (const pos of ['Senpo', 'Chuken', 'Taisho', 'Daihyosen', 'Hikiwake']) {
+      expect(blank).toContain(pos);
+    }
+    expect(blank).not.toContain('Jiho');
   });
 });
