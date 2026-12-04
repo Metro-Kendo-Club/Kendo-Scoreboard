@@ -2,6 +2,7 @@ import {
   courtLetter,
   RESULT_LABELS,
   positionLabel,
+  RETURN_TO_QUEUE_REASONS,
   sideName,
   teamPositions,
   toShimpanIds,
@@ -120,11 +121,18 @@ export function ReturnToQueueForm({ matchId, onDone }: { matchId: number; onDone
         Takes this match off the court and puts it back at the front of the court's queue. Points,
         hansoku and time recorded so far are cleared, so it starts fresh when loaded again.
       </p>
+      <div className="flex flex-wrap gap-2">
+        {RETURN_TO_QUEUE_REASONS.map((r) => (
+          <Button key={r} size="sm" onClick={() => setReason(r)}>
+            {r}
+          </Button>
+        ))}
+      </div>
       <Field label="Reason (required, kept in the match history)">
         <input
           className={inputClass}
           value={reason}
-          placeholder="e.g. Loaded by mistake"
+          maxLength={500}
           onChange={(e) => setReason(e.target.value)}
         />
       </Field>
