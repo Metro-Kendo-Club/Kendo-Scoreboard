@@ -1,4 +1,5 @@
 import {
+  courtLetter,
   shimpanDojoNotes,
   type AdminMatchDto,
   type MatchSummary,
@@ -35,13 +36,15 @@ export function matchCompetitors(
 }
 
 /**
- * Pickers for a match's (or a court's) shushin and two fukushin. People marked as shimpan
- * come first; anyone else registered can be picked too. Same-dojo notes never block saving.
+ * Pickers for a match's shushin and two fukushin. The court's shimpan pool comes first, then
+ * the other shimpan; anyone else registered can be picked too. Same-dojo notes never block
+ * saving.
  */
 export function ShimpanFields({
   value,
   onChange,
   people,
+  courtNumber,
   competitors = [],
   selectClassName,
   disabled,
@@ -50,14 +53,23 @@ export function ShimpanFields({
   value: ShimpanIds;
   onChange: (next: ShimpanIds) => void;
   people: readonly PlayerDto[];
+  /** The match's court, whose shimpan pool is listed first; null when it has none. */
+  courtNumber: number | null;
   competitors?: readonly { name: string; dojo: string }[];
   selectClassName: string;
   disabled?: boolean;
   /** Labels the selects for screen readers, e.g. "Court A". */
   idPrefix?: string;
 }) {
-  const shimpan = people.filter((p) => p.isShimpan);
-  const others = people.filter((p) => !p.isShimpan);
+  const inPool = (p: PlayerDto) => courtNumber !== null && p.shimpanCourts.includes(courtNumber);
+  const groups = [
+    {
+      label: `Court ${courtNumber === null ? '' : courtLetter(courtNumber)} shimpan`,
+      people: people.filter(inPool),
+    },
+    { label: 'Other shimpan', people: people.filter((p) => !inPool(p) && p.isShimpan) },
+    { label: 'Other players', people: people.filter((p) => !inPool(p) && !p.isShimpan) },
+  ];
   const chosen = ROLES.map((r) => r.get(value));
   const byId = new Map(people.map((p) => [p.id, p]));
   const notes = shimpanDojoNotes(
@@ -92,11 +104,13 @@ export function ShimpanFields({
                 }
               >
                 <option value="">Not noted</option>
-                {shimpan.length > 0 && (
-                  <optgroup label="Shimpan">{shimpan.map((p) => option(p, current))}</optgroup>
-                )}
-                {others.length > 0 && (
-                  <optgroup label="Other players">{others.map((p) => option(p, current))}</optgroup>
+                {groups.map(
+                  (g) =>
+                    g.people.length > 0 && (
+                      <optgroup key={g.label} label={g.label}>
+                        {g.people.map((p) => option(p, current))}
+                      </optgroup>
+                    ),
                 )}
               </select>
             </label>

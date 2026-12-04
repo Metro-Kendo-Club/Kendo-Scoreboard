@@ -77,6 +77,7 @@ function ShimpanEditor({ match, onDone }: { match: AdminMatchDto; onDone: () => 
         value={draft}
         onChange={setDraft}
         people={players ?? []}
+        courtNumber={match.courtNumber}
         competitors={matchCompetitors(match, players ?? [])}
         selectClassName={inputClass}
         disabled={players === null}

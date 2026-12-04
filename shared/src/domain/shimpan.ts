@@ -3,7 +3,7 @@ import { z } from 'zod';
 const playerId = z.number().int().positive().nullable();
 
 /**
- * The three shimpan of a match, or a court's defaults, as player ids: one shushin (lead)
+ * The three shimpan of a match, as player ids: one shushin (lead)
  * and two fukushin. null is a place nobody has noted yet.
  */
 export const shimpanIdsSchema = z.object({
@@ -35,11 +35,30 @@ export const hasShimpan = (s: ShimpanIds | null | undefined): s is ShimpanIds =>
 export const sameShimpan = (a: ShimpanIds, b: ShimpanIds): boolean =>
   shimpanIdList(a).every((x, i) => x === shimpanIdList(b)[i]);
 
-/** Stored JSON (match or court row) → ids; anything unreadable counts as none noted. */
+/** A match's stored JSON → ids; anything unreadable counts as none noted. */
 export function parseShimpanIds(json: string | null): ShimpanIds | null {
   if (!json) return null;
   const parsed = shimpanIdsSchema.safeParse(JSON.parse(json));
   return parsed.success ? parsed.data : null;
+}
+
+/**
+ * The shimpan assigned to a court, in no particular position: they rotate through its
+ * shushin and fukushin. Pickers offer them first for that court's matches.
+ */
+export const courtShimpanPoolSchema = z.object({
+  playerIds: z
+    .array(z.number().int().positive())
+    .max(100)
+    .refine((ids) => new Set(ids).size === ids.length, 'Each shimpan can be in a pool only once'),
+});
+export type CourtShimpanPool = z.infer<typeof courtShimpanPoolSchema>;
+
+/** A court's stored pool JSON → player ids; anything unreadable counts as an empty pool. */
+export function parseShimpanPool(json: string | null): number[] {
+  if (!json) return [];
+  const parsed = courtShimpanPoolSchema.shape.playerIds.safeParse(JSON.parse(json));
+  return parsed.success ? parsed.data : [];
 }
 
 /** Ids → people, with a lookup of the tournament's players. */

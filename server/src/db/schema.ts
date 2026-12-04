@@ -42,8 +42,8 @@ export const courts = sqliteTable(
     currentMatchId: integer('current_match_id').references((): AnySQLiteColumn => matches.id, {
       onDelete: 'set null',
     }),
-    /** Default shimpan (ShimpanIds) that each match loaded here starts with. */
-    shimpanJson: text('shimpan_json'),
+    /** The court's shimpan pool: a JSON array of player ids (see parseShimpanPool). */
+    shimpanPoolJson: text('shimpan_json'),
   },
   (t) => [uniqueIndex('courts_tournament_number_uq').on(t.tournamentId, t.number)],
 );
