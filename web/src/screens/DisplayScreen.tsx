@@ -178,7 +178,7 @@ function Idle({
       {next ? (
         <NextLine next={next} order={order} />
       ) : (
-        <p className="text-[2.5vw] text-neutral-500">No matches queued</p>
+        <p className="text-[min(3.2vw,5.5vh)] text-neutral-500">No matches queued</p>
       )}
     </Centered>
   );
@@ -186,7 +186,7 @@ function Idle({
 
 function Header({ courtNumber, match }: { courtNumber: number; match: MatchSummary }) {
   return (
-    <header className="flex h-[9vh] items-center justify-between gap-[2vw] bg-neutral-900 px-[2vw] text-[3vh]">
+    <header className="flex h-[9vh] items-center justify-between gap-[2vw] bg-neutral-900 px-[2vw] text-[3.6vh]">
       <span className="shrink-0 font-bold tracking-widest uppercase">
         Court {courtLetter(courtNumber)}
       </span>
@@ -198,7 +198,7 @@ function Header({ courtNumber, match }: { courtNumber: number; match: MatchSumma
         </span>
         {/* Shimpan in the header's spare room, so no layout below loses height. */}
         {match.shimpan && (
-          <span className="text-[2.2vh] text-neutral-400">
+          <span className="text-[2.8vh] text-neutral-400">
             Shushin <span className="text-neutral-200">{match.shimpan.shushin?.name ?? '—'}</span>
             {' · '}Fukushin{' '}
             <span className="text-neutral-200">
@@ -255,14 +255,15 @@ function TeamMatch({
         {/* The tally reads left to right like the names around it. */}
         <span className="tabular self-center px-[2vw] text-center text-[min(3.4vw,5.5vh)] leading-none">
           {team.tally[left].wins}–{team.tally[right].wins}
-          <span className="block text-[min(1.6vw,2.6vh)] font-semibold text-neutral-400">
+          <span className="block text-[min(2vw,3.2vh)] font-semibold text-neutral-400">
             wins · ippon {team.tally[left].ippon}–{team.tally[right].ippon}
           </span>
         </span>
         {teamName(right)}
       </div>
-      {!view.completed && (
-        <div className="flex h-[34vh] flex-col">
+      {/* Once the team result is known, the banner takes the finished bout's place. */}
+      {!view.completed && !banner && (
+        <div className="flex h-[30vh] flex-col">
           <p className="flex h-[5vh] items-center justify-center bg-neutral-900 text-[min(2.2vw,3.6vh)] font-black tracking-widest uppercase">
             {team.current.label}
             {view.phase === 'encho' && team.current.label !== 'Daihyosen' && (
@@ -296,22 +297,22 @@ function BoutSide({ side, name }: { side: SideView; name: string | undefined }) 
   const red = side.side === 'red';
   return (
     <section
-      className={`flex min-h-0 min-w-0 flex-col items-center justify-center gap-[1.5vh] overflow-hidden px-[2vw] ${
+      className={`flex min-h-0 min-w-0 flex-col items-center justify-center gap-[1vh] overflow-hidden px-[2vw] ${
         red ? 'bg-aka-dark text-white' : 'bg-neutral-200 text-black'
       }`}
     >
       <p
         className={`w-full text-center leading-tight font-black text-balance wrap-break-word ${
-          isLong(name, 18) ? 'text-[min(3.2vw,5.5vh)]' : 'text-[min(4.5vw,7.5vh)]'
+          isLong(name, 18) ? 'text-[min(3.4vw,5.5vh)]' : 'text-[min(5vw,8.5vh)]'
         }`}
       >
         {name ?? '—'}
       </p>
-      <div className="flex h-[11vh] items-center gap-[1.2vw]">
+      <div className="flex h-[9vh] items-center gap-[1.2vw]">
         {side.points.map((p) => (
           <span
             key={p.seq}
-            className={`flex size-[min(8vw,10vh)] items-center justify-center rounded-full border-[0.5vw] text-[min(5vw,6.5vh)] font-black ${circle(
+            className={`flex size-[min(8vw,9vh)] items-center justify-center rounded-full border-[0.5vw] text-[min(5vw,6vh)] font-black ${circle(
               p.first,
               red,
             )}`}
@@ -365,28 +366,35 @@ function ScoreSheet({ team, order }: { team: TeamView; order: SideOrder }) {
     </span>
   );
   return (
-    <div className="flex min-h-0 flex-1 flex-col justify-center gap-[0.6vh] px-[2vw] py-[1vh] text-[min(2.2vw,3.6vh)]">
-      {team.rows.map((row) => (
-        <div
-          key={row.index}
-          className={`grid grid-cols-[1fr_9vw_11vw_9vw_1fr] items-center gap-[1vw] rounded-[0.5vw] px-[1vw] py-[0.4vh] ${
-            row.active ? 'bg-amber-400/20 ring-2 ring-amber-400' : 'bg-neutral-900'
-          }`}
-        >
-          {name(row, left)}
-          {marks(row, left)}
-          <span className="text-center leading-tight">
-            <span className="block text-[0.7em] tracking-wider text-neutral-400 uppercase">
-              {row.label}
+    // The sheet fills the height left over, sized so every row fits even when each one has
+    // two lines (a finished bout's mark, or a wrapped name): about 2.6em per row.
+    <div className="min-h-0 flex-1 [container-type:size]">
+      <div
+        className="flex h-full flex-col justify-center gap-[0.2em] px-[2vw] py-[0.3em]"
+        style={{ fontSize: `min(2.6vw, ${100 / (team.rows.length * 2.625 + 0.4)}cqh)` }}
+      >
+        {team.rows.map((row) => (
+          <div
+            key={row.index}
+            className={`grid grid-cols-[1fr_4.6em_5.5em_4.6em_1fr] items-center gap-[1vw] rounded-[0.5vw] px-[1vw] py-[0.15em] ${
+              row.active ? 'bg-amber-400/20 ring-2 ring-amber-400' : 'bg-neutral-900'
+            }`}
+          >
+            {name(row, left)}
+            {marks(row, left)}
+            <span className="text-center leading-tight">
+              <span className="block text-[0.7em] tracking-wider text-neutral-400 uppercase">
+                {row.label}
+              </span>
+              <span className="font-bold text-amber-300">
+                {row.endMark ?? (row.encho ? 'E…' : '')}
+              </span>
             </span>
-            <span className="font-bold text-amber-300">
-              {row.endMark ?? (row.encho ? 'E…' : '')}
-            </span>
-          </span>
-          {marks(row, right)}
-          {name(row, right)}
-        </div>
-      ))}
+            {marks(row, right)}
+            {name(row, right)}
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
@@ -413,7 +421,7 @@ function SidePanel({ side }: { side: SideView }) {
         </p>
         {side.competitor?.dojo && (
           <p
-            className={`text-[min(2.6vw,4.5vh)] text-balance wrap-break-word ${red ? 'text-red-100' : 'text-neutral-600'}`}
+            className={`text-[min(3.2vw,5.5vh)] text-balance wrap-break-word ${red ? 'text-red-100' : 'text-neutral-600'}`}
           >
             {side.competitor.dojo}
           </p>
@@ -452,7 +460,7 @@ function NextLine({ next, order }: { next: MatchSummary; order: SideOrder }) {
     </span>
   );
   return (
-    <p className="text-[2.5vw] text-neutral-300">
+    <p className="px-[2vw] text-center text-[min(3.2vw,5.5vh)] text-balance text-neutral-300">
       Next{next.matchNumber !== null && ` · Match ${next.matchNumber}`}
       {next.roundLabel && ` · ${next.roundLabel}`}: {name(left)}
       {' vs '}
