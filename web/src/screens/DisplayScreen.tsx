@@ -1,27 +1,48 @@
 import {
   courtLetter,
+  describeOutcome,
   matchView,
   nextQueued,
+  sideName,
   type MatchSummary,
   type Side,
   type SideView,
   type TeamView,
 } from '@kendo/shared';
-import type { ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { DisplayLinkIndicator } from '../components/ConnectionBadge.js';
+import { useSideOrder, type SideOrder } from '../components/SideOrder.js';
 import { useCourt, useServerNow } from '../realtime/hooks.js';
 
-/** Client-facing scoreboard. All sizes are viewport units so it scales to any screen. */
+/**
+ * Client-facing scoreboard. All sizes are viewport units so it scales to any screen.
+ * Red is on the right by default, as the shimpan sees the court.
+ */
 export function DisplayScreen({ courtNumber }: { courtNumber: number }) {
   const { view } = useCourt(courtNumber, 'display');
   const now = useServerNow(view.clockOffsetMs);
   const snapshot = view.snapshot;
   const match = snapshot ? matchView(snapshot, now) : null;
+  const { order, swap } = useSideOrder('display', true);
+
+  // The swap button shows for a few seconds after the mouse moves or the screen is tapped.
+  const [controls, setControls] = useState(false);
+  const hideControls = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const wake = () => {
+    setControls(true);
+    clearTimeout(hideControls.current);
+    hideControls.current = setTimeout(() => setControls(false), 3_000);
+  };
+  useEffect(() => () => clearTimeout(hideControls.current), []);
 
   return (
     <div
-      className="fixed inset-0 flex cursor-none flex-col overflow-hidden bg-black text-white select-none"
+      className={`fixed inset-0 flex flex-col overflow-hidden bg-black text-white select-none ${
+        controls ? '' : 'cursor-none'
+      }`}
       onDoubleClick={toggleFullscreen}
+      onPointerMove={wake}
+      onPointerDown={wake}
     >
       {view.fatalError ? (
         <Centered>
@@ -39,13 +60,29 @@ export function DisplayScreen({ courtNumber }: { courtNumber: number }) {
           view={match}
           team={match.team}
           next={match.completed ? nextQueued(snapshot) : null}
+          order={order}
         />
       ) : match && !match.completed ? (
-        <LiveMatch courtNumber={courtNumber} view={match} />
+        <LiveMatch courtNumber={courtNumber} view={match} order={order} />
       ) : match ? (
-        <FinishedMatch courtNumber={courtNumber} view={match} next={nextQueued(snapshot)} />
+        <FinishedMatch
+          courtNumber={courtNumber}
+          view={match}
+          next={nextQueued(snapshot)}
+          order={order}
+        />
       ) : (
-        <Idle courtNumber={courtNumber} next={nextQueued(snapshot)} />
+        <Idle courtNumber={courtNumber} next={nextQueued(snapshot)} order={order} />
+      )}
+      {controls && (
+        <button
+          type="button"
+          onClick={swap}
+          onDoubleClick={(e) => e.stopPropagation()}
+          className="fixed bottom-[1vw] left-[1vw] rounded-full bg-black/70 px-[1.2vw] py-[0.6vw] text-[1.2vw] font-semibold text-white ring-1 ring-white/40"
+        >
+          ⇄ Swap sides
+        </button>
       )}
       <DisplayLinkIndicator status={view.status} />
     </div>
@@ -60,13 +97,22 @@ type View = NonNullable<ReturnType<typeof matchView>>;
  */
 const isLong = (name: string | undefined, chars: number) => (name?.length ?? 0) > chars;
 
-function LiveMatch({ courtNumber, view }: { courtNumber: number; view: View }) {
+function LiveMatch({
+  courtNumber,
+  view,
+  order,
+}: {
+  courtNumber: number;
+  view: View;
+  order: SideOrder;
+}) {
   return (
     <>
       <Header courtNumber={courtNumber} match={view.match} />
       <div className="grid min-h-0 flex-1 grid-cols-2">
-        <SidePanel side={view.red} />
-        <SidePanel side={view.white} />
+        {order.map((s) => (
+          <SidePanel key={s} side={view[s]} />
+        ))}
       </div>
       {/* No clock here on purpose: players must not see the time. The operator tablet has it. */}
       {(view.phase === 'encho' || (view.outcomeText && view.progress === 'decided')) && (
@@ -91,35 +137,46 @@ function FinishedMatch({
   courtNumber,
   view,
   next,
+  order,
 }: {
   courtNumber: number;
   view: View;
   next: MatchSummary | null;
+  order: SideOrder;
 }) {
   return (
     <>
       <Header courtNumber={courtNumber} match={view.match} />
       <div className="grid min-h-0 flex-1 grid-cols-2">
-        <SidePanel side={view.red} />
-        <SidePanel side={view.white} />
+        {order.map((s) => (
+          <SidePanel key={s} side={view[s]} />
+        ))}
       </div>
       <footer className="flex h-[30vh] flex-col items-center justify-center gap-[2vh] bg-neutral-950">
         <span className="px-[2vw] text-center text-[min(5vw,8vh)] leading-tight font-black text-balance wrap-break-word text-amber-400">
           {view.outcomeText}
         </span>
-        {next && <NextLine next={next} />}
+        {next && <NextLine next={next} order={order} />}
       </footer>
     </>
   );
 }
 
-function Idle({ courtNumber, next }: { courtNumber: number; next: MatchSummary | null }) {
+function Idle({
+  courtNumber,
+  next,
+  order,
+}: {
+  courtNumber: number;
+  next: MatchSummary | null;
+  order: SideOrder;
+}) {
   return (
     <Centered>
       <p className="text-[3vw] tracking-[0.3em] text-neutral-400 uppercase">Court</p>
       <p className="text-[25vh] leading-none font-black">{courtLetter(courtNumber)}</p>
       {next ? (
-        <NextLine next={next} />
+        <NextLine next={next} order={order} />
       ) : (
         <p className="text-[2.5vw] text-neutral-500">No matches queued</p>
       )}
@@ -160,33 +217,49 @@ function TeamMatch({
   view,
   team,
   next,
+  order,
 }: {
   courtNumber: number;
   view: View;
   team: TeamView;
   next: MatchSummary | null;
+  order: SideOrder;
 }) {
-  const banner = view.completed || view.canComplete ? view.outcomeText : null;
+  const [left, right] = order;
+  // The result's "Wins 3–1, ippon…" reason is always red–white, so drop it: the tally above
+  // already shows it in screen order.
+  const outcome = view.outcome;
+  const banner =
+    !outcome || !(view.completed || view.canComplete)
+      ? null
+      : outcome.reason?.startsWith('Wins ')
+        ? describeOutcome(
+            { ...outcome, reason: null },
+            outcome.winner ? view[outcome.winner].competitor : null,
+          )
+        : view.outcomeText;
+  const teamName = (side: Side) => (
+    <span
+      className={`flex min-w-0 items-center px-[2vw] py-[1vh] leading-tight text-balance wrap-break-word ${
+        side === 'red' ? 'bg-aka' : 'bg-shiro text-black'
+      } ${side === right ? 'justify-end text-right' : ''} ${teamNameSize(view[side].competitor?.name)}`}
+    >
+      {view[side].competitor?.name ?? sideName(side)}
+    </span>
+  );
   return (
     <>
       <Header courtNumber={courtNumber} match={view.match} />
       <div className="grid min-h-[10vh] shrink-0 grid-cols-[1fr_auto_1fr] items-stretch bg-neutral-950 font-black">
-        <span
-          className={`flex min-w-0 items-center bg-aka px-[2vw] py-[1vh] leading-tight text-balance wrap-break-word ${teamNameSize(view.red.competitor?.name)}`}
-        >
-          {view.red.competitor?.name ?? 'Red'}
-        </span>
+        {teamName(left)}
+        {/* The tally reads left to right like the names around it. */}
         <span className="tabular self-center px-[2vw] text-center text-[min(3.4vw,5.5vh)] leading-none">
-          {team.tally.red.wins}–{team.tally.white.wins}
+          {team.tally[left].wins}–{team.tally[right].wins}
           <span className="block text-[min(1.6vw,2.6vh)] font-semibold text-neutral-400">
-            wins · ippon {team.tally.red.ippon}–{team.tally.white.ippon}
+            wins · ippon {team.tally[left].ippon}–{team.tally[right].ippon}
           </span>
         </span>
-        <span
-          className={`flex min-w-0 items-center justify-end bg-shiro px-[2vw] py-[1vh] text-right leading-tight text-balance wrap-break-word text-black ${teamNameSize(view.white.competitor?.name)}`}
-        >
-          {view.white.competitor?.name ?? 'White'}
-        </span>
+        {teamName(right)}
       </div>
       {!view.completed && (
         <div className="flex h-[34vh] flex-col">
@@ -197,18 +270,19 @@ function TeamMatch({
             )}
           </p>
           <div className="grid min-h-0 flex-1 grid-cols-2">
-            <BoutSide side={view.red} name={team.current.red?.name} />
-            <BoutSide side={view.white} name={team.current.white?.name} />
+            {order.map((s) => (
+              <BoutSide key={s} side={view[s]} name={team.current[s]?.name} />
+            ))}
           </div>
         </div>
       )}
-      <ScoreSheet team={team} />
+      <ScoreSheet team={team} order={order} />
       {banner && (
         <footer className="flex min-h-[12vh] flex-col items-center justify-center gap-[0.5vh] bg-neutral-950 py-[1.5vh]">
           <span className="px-[2vw] text-center text-[min(3.5vw,6vh)] leading-tight font-black text-balance wrap-break-word text-amber-400">
             {banner}
           </span>
-          {next && <NextLine next={next} />}
+          {next && <NextLine next={next} order={order} />}
         </footer>
       )}
     </>
@@ -251,11 +325,12 @@ function BoutSide({ side, name }: { side: SideView; name: string | undefined }) 
   );
 }
 
-/** One row per position, red on the left and white on the right, like the paper sheet. */
-function ScoreSheet({ team }: { team: TeamView }) {
+/** One row per position, like the paper sheet, with the sides in screen order. */
+function ScoreSheet({ team, order }: { team: TeamView; order: SideOrder }) {
+  const [left, right] = order;
   const name = (row: TeamView['rows'][number], side: Side) => (
     <span
-      className={`min-w-0 leading-tight wrap-break-word ${side === 'white' ? 'text-right' : ''} ${
+      className={`min-w-0 leading-tight wrap-break-word ${side === right ? 'text-right' : ''} ${
         isLong(row[side]?.name, 24) ? 'text-[0.85em]' : ''
       } ${row.result?.winner === side ? 'font-black' : 'text-neutral-400'}`}
     >
@@ -265,7 +340,7 @@ function ScoreSheet({ team }: { team: TeamView }) {
   const marks = (row: TeamView['rows'][number], side: Side) => (
     <span
       className={`inline-flex items-center gap-[0.4vw] font-mono font-bold ${
-        side === 'red' ? 'justify-end' : ''
+        side === left ? 'justify-end' : ''
       }`}
     >
       {row.points[side].map((p) => (
@@ -298,8 +373,8 @@ function ScoreSheet({ team }: { team: TeamView }) {
             row.active ? 'bg-amber-400/20 ring-2 ring-amber-400' : 'bg-neutral-900'
           }`}
         >
-          {name(row, 'red')}
-          {marks(row, 'red')}
+          {name(row, left)}
+          {marks(row, left)}
           <span className="text-center leading-tight">
             <span className="block text-[0.7em] tracking-wider text-neutral-400 uppercase">
               {row.label}
@@ -308,8 +383,8 @@ function ScoreSheet({ team }: { team: TeamView }) {
               {row.endMark ?? (row.encho ? 'E…' : '')}
             </span>
           </span>
-          {marks(row, 'white')}
-          {name(row, 'white')}
+          {marks(row, right)}
+          {name(row, right)}
         </div>
       ))}
     </div>
@@ -369,14 +444,19 @@ function SidePanel({ side }: { side: SideView }) {
   );
 }
 
-function NextLine({ next }: { next: MatchSummary }) {
+function NextLine({ next, order }: { next: MatchSummary; order: SideOrder }) {
+  const [left, right] = order;
+  const name = (side: Side) => (
+    <span className={`font-semibold ${side === 'red' ? 'text-red-400' : 'text-white'}`}>
+      {next[side]?.name ?? 'TBD'}
+    </span>
+  );
   return (
     <p className="text-[2.5vw] text-neutral-300">
       Next{next.matchNumber !== null && ` · Match ${next.matchNumber}`}
-      {next.roundLabel && ` · ${next.roundLabel}`}:{' '}
-      <span className="font-semibold text-red-400">{next.red?.name ?? 'TBD'}</span>
+      {next.roundLabel && ` · ${next.roundLabel}`}: {name(left)}
       {' vs '}
-      <span className="font-semibold text-white">{next.white?.name ?? 'TBD'}</span>
+      {name(right)}
     </p>
   );
 }
