@@ -14,18 +14,10 @@ import {
 export function ScoreMarks({ score }: { score: ScoreSummary | null }) {
   if (!score) return null;
   const side = (s: Side) => {
-    const marks = scoreMarks(score, s);
-    if (marks.length === 0) return <span className="px-0.5 text-neutral-500">·</span>;
-    return marks.map((m, i) => (
-      <span
-        key={i}
-        className={`inline-flex size-[1.5em] items-center justify-center rounded-full border ${
-          m.first ? 'border-current' : 'border-transparent'
-        }`}
-      >
-        {m.symbol}
-      </span>
-    ));
+    if (scoreMarks(score, s).length === 0 && score.hansoku[s] === 0) {
+      return <span className="px-0.5 text-neutral-500">·</span>;
+    }
+    return <SideMarks score={score} side={s} />;
   };
   return (
     <span className="inline-flex items-center font-mono whitespace-nowrap">

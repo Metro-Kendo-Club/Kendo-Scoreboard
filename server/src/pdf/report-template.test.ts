@@ -191,6 +191,20 @@ describe('scoreHtml', () => {
     expect(html).toContain('(encho)');
     expect(scoreHtml(null)).toBe('');
   });
+
+  it('puts H on the side awarded the point and ▲ on the side that committed each hansoku', () => {
+    const html = scoreHtml({
+      red: ['H'],
+      white: [],
+      hansoku: { red: 1, white: 2 },
+      encho: false,
+      firstSide: 'red',
+    });
+    expect(html).toBe(
+      '<span class="pt first">H</span> <span class="hansoku">▲</span>' +
+        '<span class="sep">–</span> <span class="hansoku">▲▲</span>',
+    );
+  });
 });
 
 describe('team matches in the report', () => {

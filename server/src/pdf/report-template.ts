@@ -122,15 +122,25 @@ function bracketHtml(bracket: BracketDto, byId: Map<number, MatchHistoryDto>): s
   return `<section class="bracket" style="grid-template-columns:repeat(${bracket.rounds.length},1fr);grid-template-rows:auto repeat(${rows},1fr)">${headers}${cells}</section>`;
 }
 
+/** One side's point marks, then a ▲ per hansoku that side committed. */
+function sideMarksHtml(score: ScoreSummary, side: Side): string {
+  const html = scoreMarks(score, side)
+    .map((x) => `<span class="pt${x.first ? ' first' : ''}">${esc(x.symbol)}</span>`)
+    .join('');
+  const fouls =
+    score.hansoku[side] > 0
+      ? ` <span class="hansoku">${'▲'.repeat(score.hansoku[side])}</span>`
+      : '';
+  return html + fouls;
+}
+
 /** Score marks as HTML: the match's first point circled, as on the scoreboard. */
 export function scoreHtml(score: ScoreSummary | null): string {
   if (!score) return '';
   const side = (s: Side) => {
     const marks = scoreMarks(score, s);
-    if (marks.length === 0) return '<span class="pt">·</span>';
-    return marks
-      .map((m) => `<span class="pt${m.first ? ' first' : ''}">${esc(m.symbol)}</span>`)
-      .join('');
+    if (marks.length === 0 && score.hansoku[s] === 0) return '<span class="pt">·</span>';
+    return sideMarksHtml(score, s);
   };
   return `${side('red')}<span class="sep">–</span>${side('white')}${
     score.encho ? ' <span class="encho">(encho)</span>' : ''
@@ -158,16 +168,7 @@ function teamMatchHtml(m: MatchHistoryDto, team: TeamMatchSummary): string {
   const rows = team.bouts
     .map((b) => {
       const won = (side: Side) => (b.finished && b.winner === side ? ' won' : '');
-      const marks = (side: Side) => {
-        const html = scoreMarks(b.score, side)
-          .map((x) => `<span class="pt${x.first ? ' first' : ''}">${esc(x.symbol)}</span>`)
-          .join('');
-        const fouls =
-          b.score.hansoku[side] > 0
-            ? ` <span class="hansoku">${'▲'.repeat(b.score.hansoku[side])}</span>`
-            : '';
-        return html + fouls;
-      };
+      const marks = (side: Side) => sideMarksHtml(b.score, side);
       return `<tr>
         <td class="pos">${esc(b.label)}</td>
         <td class="player red${won('red')}">${member(b.red)}</td>
