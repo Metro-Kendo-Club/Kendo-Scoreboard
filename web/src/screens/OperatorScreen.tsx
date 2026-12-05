@@ -24,6 +24,7 @@ import {
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ConnectionBadge } from '../components/ConnectionBadge.js';
 import { matchCompetitors, ShimpanFields } from '../components/ShimpanFields.js';
+import { useSideOrder, type SideOrder } from '../components/SideOrder.js';
 import type { CourtConnection } from '../realtime/court-connection.js';
 import { useCourt, useServerNow } from '../realtime/hooks.js';
 
@@ -36,6 +37,7 @@ export function OperatorScreen({ courtNumber }: { courtNumber: number }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [dialog, setDialog] = useState<Dialog>(null);
+  const { order, swap } = useSideOrder('operator', false);
 
   useEffect(() => {
     if (!error) return;
@@ -80,9 +82,18 @@ export function OperatorScreen({ courtNumber }: { courtNumber: number }) {
         </div>
         <div className="flex items-center gap-3">
           {match && !match.completed && (
-            <HoldButton disabled={disabled} onHold={() => setDialog('unload')}>
-              Return to queue…
-            </HoldButton>
+            <>
+              <button
+                type="button"
+                onClick={swap}
+                className="rounded-lg bg-neutral-800 px-4 py-2 font-semibold active:scale-[0.97]"
+              >
+                ⇄ Swap sides
+              </button>
+              <HoldButton disabled={disabled} onHold={() => setDialog('unload')}>
+                Return to queue…
+              </HoldButton>
+            </>
           )}
           <ConnectionBadge status={view.status} />
         </div>
@@ -111,7 +122,13 @@ export function OperatorScreen({ courtNumber }: { courtNumber: number }) {
       ) : !snapshot ? (
         <p className="p-8 text-xl text-neutral-400">Connecting to the server…</p>
       ) : match && !match.completed ? (
-        <Scoring view={match} disabled={disabled} send={send} openDialog={setDialog} />
+        <Scoring
+          view={match}
+          order={order}
+          disabled={disabled}
+          send={send}
+          openDialog={setDialog}
+        />
       ) : (
         <QueuePanel
           finished={match}
@@ -191,17 +208,20 @@ export function OperatorScreen({ courtNumber }: { courtNumber: number }) {
 
 interface ScoringProps {
   view: MatchView;
+  /** Only this tablet's layout; the scoring buttons still send red or white. */
+  order: SideOrder;
   disabled: boolean;
   send: (cmd: OperatorCommandInput) => Promise<boolean>;
   openDialog: (d: Dialog) => void;
 }
 
-function Scoring({ view, disabled, send, openDialog }: ScoringProps) {
+function Scoring({ view, order, disabled, send, openDialog }: ScoringProps) {
+  const [left, right] = order;
   return (
     <main className="flex flex-1 flex-col gap-3 p-3">
-      {view.team && <LineupStrip view={view} team={view.team} />}
+      {view.team && <LineupStrip view={view} team={view.team} order={order} />}
       <div className="grid flex-1 gap-3 md:grid-cols-[1fr_minmax(16rem,22rem)_1fr]">
-        <SideControls side={view.red} view={view} disabled={disabled} send={send} />
+        <SideControls side={view[left]} view={view} disabled={disabled} send={send} />
         <section className="flex flex-col items-stretch gap-3 rounded-2xl bg-neutral-900 p-3">
           {view.team && (
             <div className="rounded-lg bg-neutral-800 py-1 text-center text-xl font-black">
@@ -282,7 +302,7 @@ function Scoring({ view, disabled, send, openDialog }: ScoringProps) {
             )}
           </div>
         </section>
-        <SideControls side={view.white} view={view} disabled={disabled} send={send} />
+        <SideControls side={view[right]} view={view} disabled={disabled} send={send} />
       </div>
       <div className="grid grid-cols-2 gap-3">
         <BigButton
@@ -516,7 +536,15 @@ function sideLabel(view: MatchView, side: Side): { name: string; sub: string | n
 }
 
 /** The team scoresheet in one compact strip: every position, its players and result. */
-function LineupStrip({ view, team }: { view: MatchView; team: TeamView }) {
+function LineupStrip({
+  view,
+  team,
+  order: [left, right],
+}: {
+  view: MatchView;
+  team: TeamView;
+  order: SideOrder;
+}) {
   const marks = (row: TeamView['rows'][number], side: Side) => (
     <>
       {row.points[side].map((p) => (
@@ -541,15 +569,17 @@ function LineupStrip({ view, team }: { view: MatchView; team: TeamView }) {
   return (
     <section className="flex flex-col gap-2 rounded-2xl bg-neutral-900 p-2">
       <div className="flex flex-wrap items-center justify-between gap-x-2 px-1 text-lg font-bold">
-        <span className="min-w-0 wrap-break-word text-red-400">
-          {view.red.competitor?.name ?? 'Red'}
+        <span className={`min-w-0 wrap-break-word ${left === 'red' ? 'text-red-400' : ''}`}>
+          {view[left].competitor?.name ?? sideName(left)}
         </span>
         <span className="tabular order-last w-full shrink-0 text-center text-neutral-300 sm:order-none sm:w-auto">
-          Wins {team.tally.red.wins}–{team.tally.white.wins} · Ippon {team.tally.red.ippon}–
-          {team.tally.white.ippon}
+          Wins {team.tally[left].wins}–{team.tally[right].wins} · Ippon {team.tally[left].ippon}–
+          {team.tally[right].ippon}
         </span>
-        <span className="min-w-0 wrap-break-word text-right">
-          {view.white.competitor?.name ?? 'White'}
+        <span
+          className={`min-w-0 text-right wrap-break-word ${right === 'red' ? 'text-red-400' : ''}`}
+        >
+          {view[right].competitor?.name ?? sideName(right)}
         </span>
       </div>
       <ol className="grid auto-cols-fr grid-flow-col gap-1 overflow-x-auto">
