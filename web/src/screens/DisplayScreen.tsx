@@ -111,7 +111,7 @@ function LiveMatch({
       <Header courtNumber={courtNumber} match={view.match} />
       <div className="grid min-h-0 flex-1 grid-cols-2">
         {order.map((s) => (
-          <SidePanel key={s} side={view[s]} />
+          <SidePanel key={s} side={view[s]} onLeft={s === order[0]} />
         ))}
       </div>
       {/* No clock here on purpose: players must not see the time. The operator tablet has it. */}
@@ -149,7 +149,7 @@ function FinishedMatch({
       <Header courtNumber={courtNumber} match={view.match} />
       <div className="grid min-h-0 flex-1 grid-cols-2">
         {order.map((s) => (
-          <SidePanel key={s} side={view[s]} />
+          <SidePanel key={s} side={view[s]} onLeft={s === order[0]} />
         ))}
       </div>
       <footer className="flex h-[30vh] flex-col items-center justify-center gap-[2vh] bg-neutral-950">
@@ -272,7 +272,12 @@ function TeamMatch({
           </p>
           <div className="grid min-h-0 flex-1 grid-cols-2">
             {order.map((s) => (
-              <BoutSide key={s} side={view[s]} name={team.current[s]?.name} />
+              <BoutSide
+                key={s}
+                side={view[s]}
+                name={team.current[s]?.name}
+                onLeft={s === order[0]}
+              />
             ))}
           </div>
         </div>
@@ -293,7 +298,21 @@ function TeamMatch({
 const teamNameSize = (name: string | undefined) =>
   isLong(name, 22) ? 'text-[min(2.6vw,4.2vh)]' : 'text-[min(3.4vw,5.5vh)]';
 
-function BoutSide({ side, name }: { side: SideView; name: string | undefined }) {
+/**
+ * Point marks grow outward from the middle of the screen, so the match's first point sits
+ * by the centre: the left side's read right to left, the right side's left to right.
+ */
+const outward = (onLeft: boolean) => (onLeft ? 'flex-row-reverse' : '');
+
+function BoutSide({
+  side,
+  name,
+  onLeft,
+}: {
+  side: SideView;
+  name: string | undefined;
+  onLeft: boolean;
+}) {
   const red = side.side === 'red';
   return (
     <section
@@ -308,7 +327,7 @@ function BoutSide({ side, name }: { side: SideView; name: string | undefined }) 
       >
         {name ?? '—'}
       </p>
-      <div className="flex h-[9vh] items-center gap-[1.2vw]">
+      <div className={`flex h-[9vh] items-center gap-[1.2vw] ${outward(onLeft)}`}>
         {side.points.map((p) => (
           <span
             key={p.seq}
@@ -340,9 +359,7 @@ function ScoreSheet({ team, order }: { team: TeamView; order: SideOrder }) {
   );
   const marks = (row: TeamView['rows'][number], side: Side) => (
     <span
-      className={`inline-flex items-center gap-[0.4vw] font-mono font-bold ${
-        side === left ? 'justify-end' : ''
-      }`}
+      className={`inline-flex items-center gap-[0.4vw] font-mono font-bold ${outward(side === left)}`}
     >
       {row.points[side].map((p) => (
         <span
@@ -406,7 +423,7 @@ function ScoreSheet({ team, order }: { team: TeamView; order: SideOrder }) {
 const circle = (first: boolean, onRed: boolean) =>
   first ? (onRed ? 'border-white' : 'border-black') : 'border-transparent';
 
-function SidePanel({ side }: { side: SideView }) {
+function SidePanel({ side, onLeft }: { side: SideView; onLeft: boolean }) {
   const red = side.side === 'red';
   const base = red ? 'bg-aka text-white' : 'bg-shiro text-black';
   return (
@@ -427,7 +444,7 @@ function SidePanel({ side }: { side: SideView }) {
           </p>
         )}
       </div>
-      <div className="flex h-[16vh] items-center gap-[1.5vw]">
+      <div className={`flex h-[16vh] items-center gap-[1.5vw] ${outward(onLeft)}`}>
         {side.points.map((p) => (
           <span
             key={p.seq}
