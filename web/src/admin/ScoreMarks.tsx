@@ -37,12 +37,19 @@ export function MatchScore({ match }: { match: Pick<MatchHistoryDto, 'score' | '
   return <ScoreMarks score={match.score} />;
 }
 
-/** One side's marks in a bout, without the other side or the separator. */
+/**
+ * One side's marks in a bout, without the other side or the separator. Red is on the left,
+ * so its marks grow right to left from the middle, with its ▲ on the outside.
+ */
 function SideMarks({ score, side }: { score: ScoreSummary; side: Side }) {
   const marks = scoreMarks(score, side);
   const fouls = score.hansoku[side];
   return (
-    <span className="inline-flex items-center font-mono whitespace-nowrap">
+    <span
+      className={`inline-flex items-center font-mono whitespace-nowrap ${
+        side === 'red' ? 'flex-row-reverse' : ''
+      }`}
+    >
       {marks.map((m, i) => (
         <span
           key={i}
@@ -54,7 +61,10 @@ function SideMarks({ score, side }: { score: ScoreSummary; side: Side }) {
         </span>
       ))}
       {fouls > 0 && (
-        <span className="ml-1 text-xs text-amber-300" title={`${fouls} hansoku`}>
+        <span
+          className={`${side === 'red' ? 'mr-1' : 'ml-1'} text-xs text-amber-300`}
+          title={`${fouls} hansoku`}
+        >
           {'▲'.repeat(fouls)}
         </span>
       )}

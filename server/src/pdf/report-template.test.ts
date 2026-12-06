@@ -201,8 +201,22 @@ describe('scoreHtml', () => {
       firstSide: 'red',
     });
     expect(html).toBe(
-      '<span class="pt first">H</span> <span class="hansoku">▲</span>' +
+      '<span class="hansoku">▲</span> <span class="pt first">H</span>' +
         '<span class="sep">–</span> <span class="hansoku">▲▲</span>',
+    );
+  });
+
+  it('grows each side outward from the middle: red (left) right to left, white left to right', () => {
+    const html = scoreHtml({
+      red: ['M', 'K'],
+      white: ['D', 'T'],
+      hansoku: { red: 0, white: 0 },
+      encho: false,
+      firstSide: 'red',
+    });
+    expect(html).toBe(
+      '<span class="pt">K</span><span class="pt first">M</span>' +
+        '<span class="sep">–</span><span class="pt">D</span><span class="pt">T</span>',
     );
   });
 });
@@ -266,7 +280,8 @@ describe('team matches in the report', () => {
     expect(html).toContain('>Senpo<');
     expect(html).toContain('Ana Reyes <span class="dojo">1st Dan</span>');
     expect(html).toContain('Ben Cruz');
-    expect(html).toContain('<span class="pt">M</span><span class="pt">K</span>');
+    // Red's marks read outward from the middle: its later point first.
+    expect(html).toContain('<span class="pt">K</span><span class="pt">M</span>');
     expect(html).toContain('<span class="pt first">D</span>');
     expect(html).toContain('<td class="player red won">Ana Reyes');
     expect(html).toContain('>Chuken<');

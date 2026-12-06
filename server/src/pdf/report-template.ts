@@ -122,16 +122,20 @@ function bracketHtml(bracket: BracketDto, byId: Map<number, MatchHistoryDto>): s
   return `<section class="bracket" style="grid-template-columns:repeat(${bracket.rounds.length},1fr);grid-template-rows:auto repeat(${rows},1fr)">${headers}${cells}</section>`;
 }
 
-/** One side's point marks, then a ▲ per hansoku that side committed. */
+/**
+ * One side's point marks and a ▲ per hansoku that side committed, growing outward from the
+ * middle: red is on the left here, so its marks read right to left with the first point
+ * next to the middle, and its ▲ go on the outside.
+ */
 function sideMarksHtml(score: ScoreSummary, side: Side): string {
-  const html = scoreMarks(score, side)
-    .map((x) => `<span class="pt${x.first ? ' first' : ''}">${esc(x.symbol)}</span>`)
-    .join('');
-  const fouls =
-    score.hansoku[side] > 0
-      ? ` <span class="hansoku">${'▲'.repeat(score.hansoku[side])}</span>`
-      : '';
-  return html + fouls;
+  const marks = scoreMarks(score, side).map(
+    (x) => `<span class="pt${x.first ? ' first' : ''}">${esc(x.symbol)}</span>`,
+  );
+  const fouls = '▲'.repeat(score.hansoku[side]);
+  if (side === 'red') {
+    return (fouls ? `<span class="hansoku">${fouls}</span> ` : '') + marks.reverse().join('');
+  }
+  return marks.join('') + (fouls ? ` <span class="hansoku">${fouls}</span>` : '');
 }
 
 /** Score marks as HTML: the match's first point circled, as on the scoreboard. */
