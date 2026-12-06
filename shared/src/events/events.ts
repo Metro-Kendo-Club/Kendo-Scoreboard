@@ -107,6 +107,19 @@ export const eventPayloadSchemas = {
       by: z.enum(['admin', 'operator']),
       note: z.string().max(500),
     }),
+    /**
+     * A finished match's score corrected in the bout `boutIndex`. The `removed` points and
+     * hansoku stop counting but stay in the log; marks added follow as events caused by
+     * this one. `result` and `outcome` are the bout's and match's results worked out from
+     * the corrected score; null keeps them (e.g. a result an admin set by hand).
+     */
+    z.object({
+      kind: z.literal('score_corrected'),
+      removed: z.array(z.number().int().positive()),
+      result: boutResultSchema.nullable(),
+      outcome: boutResultSchema.nullable(),
+      note: z.string().max(500),
+    }),
   ]),
 } as const;
 

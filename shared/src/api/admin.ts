@@ -3,7 +3,9 @@ import { SEEDING_MODES, type SeedingMode } from '../bracket/bracket.js';
 import { rulesConfigSchema, type RulesConfig } from '../domain/rules.js';
 import {
   MATCH_FORMATS,
+  SIDES,
   TEAM_SIZES,
+  TECHNIQUES,
   type Lineup,
   type MatchFormat,
   type ResultType,
@@ -276,6 +278,25 @@ export const setResultSchema = z.object({
   reason: z.string().trim().min(1, 'A reason is required').max(500),
 });
 export type SetResult = z.input<typeof setResultSchema>;
+
+/**
+ * Correct one bout of a finished match: remove points or hansoku by their seq, add
+ * missed ones. `dryRun` previews the corrected score and result without saving.
+ */
+export const correctScoreSchema = z.object({
+  boutIndex: z.number().int().min(0).max(10),
+  remove: z.array(id).max(50).default([]),
+  add: z
+    .array(z.object({ side: z.enum(SIDES), mark: z.enum([...TECHNIQUES, 'hansoku']) }))
+    .max(20)
+    .default([]),
+  /** Who wins when the corrected score no longer decides the match. */
+  winner: z.enum(SIDES).nullable().default(null),
+  /** Required to save; kept in the match history. */
+  reason: z.string().trim().max(500).default(''),
+  dryRun: z.boolean().default(false),
+});
+export type CorrectScore = z.input<typeof correctScoreSchema>;
 
 /** A match's shimpan. */
 export const setShimpanSchema = shimpanIdsSchema.extend({

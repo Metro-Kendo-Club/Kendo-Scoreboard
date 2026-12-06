@@ -15,11 +15,12 @@ import {
 import { useEffect, useState } from 'react';
 import { matchCompetitors, ShimpanFields } from '../components/ShimpanFields.js';
 import { api } from './api.js';
+import { ScoreCorrectionEditor } from './ScoreCorrection.js';
 import { Button, ErrorText, Field, inputClass, Modal, useAction } from './ui.js';
 
 /**
  * Admin edits for one match: change or swap players before it starts, and set or
- * correct its result. Every change is logged in the match's event history by the server.
+ * correct its result or its score. Every change is logged in the match's event history by the server.
  */
 export function MatchEditor({ match, onClose }: { match: AdminMatchDto; onClose: () => void }) {
   const waiting = match.status === 'scheduled' || match.status === 'on_deck';
@@ -46,6 +47,9 @@ export function MatchEditor({ match, onClose }: { match: AdminMatchDto; onClose:
         <PlayersEditor match={match} divisionId={match.divisionId} onDone={onClose} />
       )}
       <ShimpanEditor match={match} onDone={onClose} />
+      {match.status === 'completed' && match.started && match.resultType !== 'bye' && (
+        <ScoreCorrectionEditor match={match} onDone={onClose} />
+      )}
       {match.red && match.white ? (
         <ResultEditor match={match} onDone={onClose} />
       ) : (

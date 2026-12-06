@@ -7,6 +7,7 @@ import {
   setPlayersSchema,
   returnToQueueSchema,
   setResultSchema,
+  correctScoreSchema,
   tournamentQuerySchema,
   type Ack,
 } from '@kendo/shared';
@@ -48,13 +49,13 @@ export interface AdminServices {
 }
 
 /** Match-service results are Acks; turn failures into HTTP errors. */
-function unwrap(res: Ack) {
+function unwrap<T>(res: Ack<T>) {
   if (!res.ok) {
     const status =
       res.error.code === 'MATCH_NOT_FOUND' ? 404 : res.error.code === 'VALIDATION' ? 400 : 409;
     throw new HttpError(status, res.error.code, res.error.message);
   }
-  return ok(null);
+  return ok(res.data ?? null);
 }
 
 export function registerAdminRoutes(
@@ -140,6 +141,10 @@ export function registerAdminRoutes(
     const input = parse(returnToQueueSchema, req.body);
     return unwrap(matches.adminReturnToQueue(idOf(req), input.reason));
   });
+  app.get('/api/matches/:id/score-log', async (req) => ok(history.scoreLog(idOf(req))));
+  app.post('/api/matches/:id/score-correction', async (req) =>
+    unwrap(matches.adminCorrectScore(idOf(req), parse(correctScoreSchema, req.body))),
+  );
   app.put('/api/matches/:id/result', async (req) => {
     const input = parse(setResultSchema, req.body);
     return unwrap(matches.adminSetResult(idOf(req), input.winner, input.reason));

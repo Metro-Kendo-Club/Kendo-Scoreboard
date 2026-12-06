@@ -11,12 +11,18 @@ import {
 import { initialMatchState, newBout, type BoutState, type MatchState } from './state.js';
 
 /**
- * Seqs that are no longer in effect: targets of `event_undone`, plus every derived
- * event whose cause was undone (e.g. the point awarded by an undone hansoku).
+ * Seqs that are no longer in effect: targets of `event_undone` and points or hansoku
+ * removed by an admin score correction, plus every derived event whose cause was undone
+ * (e.g. the point awarded by an undone hansoku).
  */
 export function undoneSeqs(events: readonly MatchEvent[]): Set<number> {
   const undone = new Set<number>();
-  for (const e of events) if (e.type === 'event_undone') undone.add(e.payload.targetSeq);
+  for (const e of events) {
+    if (e.type === 'event_undone') undone.add(e.payload.targetSeq);
+    if (e.type === 'admin_edit' && e.payload.kind === 'score_corrected') {
+      for (const seq of e.payload.removed) undone.add(seq);
+    }
+  }
   // Derived events always follow their cause, so one ordered pass resolves chains.
   for (const e of events) {
     if (e.causedBySeq !== null && undone.has(e.causedBySeq)) undone.add(e.seq);
@@ -187,10 +193,13 @@ export function applyEvent(state: MatchState, e: MatchEvent): MatchState {
     case 'match_completed':
       return { ...next, completed: true, finalOutcome: e.payload.outcome };
 
-    case 'admin_edit':
-      return e.payload.kind === 'set_result'
-        ? { ...next, completed: true, override: e.payload.outcome }
-        : next;
+    case 'admin_edit': {
+      const p = e.payload;
+      if (p.kind === 'set_result') return { ...next, completed: true, override: p.outcome };
+      if (p.kind !== 'score_corrected') return next;
+      const corrected = p.result ? bout((b) => ({ ...b, result: p.result })) : next;
+      return p.outcome ? { ...corrected, finalOutcome: p.outcome } : corrected;
+    }
 
     case 'event_undone':
       return next;

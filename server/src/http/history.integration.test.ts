@@ -9,6 +9,8 @@ import type {
   MatchLogDto,
   PlayerDto,
   PlayerHistoryDto,
+  ScoreCorrectionPreviewDto,
+  ScoreLogBoutDto,
   Side,
   TournamentDto,
 } from '@kendo/shared';
@@ -123,6 +125,80 @@ describe('history', () => {
       ['Red (Ana) scored men', false],
       ['Match finished: Red (Ana) wins (Points)', false],
     ]);
+  });
+});
+
+describe('score corrections', () => {
+  it('corrects a finished match, moves the new winner on, and logs it', async () => {
+    const { sf } = await playedBracket();
+    const url = `/api/matches/${sf.id}/score-correction`;
+    const [bout] = await ok<ScoreLogBoutDto[]>('GET', `/api/matches/${sf.id}/score-log`);
+    // The undone hansoku is not on the score; only Ana's two men are.
+    expect(bout!.marks.map((m) => [m.side, m.technique])).toEqual([
+      ['red', 'men'],
+      ['red', 'men'],
+    ]);
+    const flip = {
+      boutIndex: 0,
+      remove: bout!.marks.map((m) => m.seq),
+      add: [
+        { side: 'white', mark: 'kote' },
+        { side: 'white', mark: 'do' },
+      ],
+      reason: 'Scored for the wrong side',
+    };
+    const preview = await ok<ScoreCorrectionPreviewDto>('POST', url, { ...flip, dryRun: true });
+    expect(preview).toMatchObject({
+      winnerChanged: true,
+      blocked: null,
+      after: { winner: 'white', resultType: 'points' },
+    });
+    // A preview saves nothing.
+    expect((await ok<MatchHistoryDto[]>('GET', '/api/history'))[0]!.winnerSide).toBe('red');
+
+    const finishedAt = (await ok<MatchHistoryDto[]>('GET', '/api/history'))[0]!.completedAt;
+    await ok('POST', url, flip);
+    const list = await ok<MatchHistoryDto[]>('GET', '/api/history');
+    expect(list[0]!.completedAt).toBe(finishedAt);
+    expect(list[0]).toMatchObject({
+      winnerSide: 'white',
+      score: { red: [], white: ['K', 'D'] },
+    });
+    expect(list[2]!.red?.name).toBe('Dina');
+    const log = await ok<MatchLogDto>('GET', `/api/matches/${sf.id}/log`);
+    expect(log.events.filter((e) => e.correction).map((e) => [e.text, e.correction])).toEqual([
+      ['Red (Ana) scored men', 'removed'],
+      ['Red (Ana) scored men', 'removed'],
+      ['White (Dina) scored kote', 'added'],
+      ['White (Dina) scored do', 'added'],
+    ]);
+    expect(log.events.at(-3)!.text).toBe(
+      'Admin corrected the score: removed men by Red (Ana), men by Red (Ana); added kote by White (Dina), do by White (Dina); result: White (Dina) wins (Points) (Scored for the wrong side)',
+    );
+
+    // Once the final has started, flipping the winner back is refused.
+    const sf2 = list[1]!;
+    const final = list[2]!;
+    await ok('PUT', `/api/matches/${sf2.id}/result`, { winner: 'red', reason: 'No-show' });
+    const court = (await ok<TournamentDto>('GET', '/api/tournament')).courts[0]!.id;
+    await ok('POST', `/api/matches/${final.id}/court`, { courtId: court });
+    expect(app.matches.loadMatch(court, final.id, cmdId()).ok).toBe(true);
+    const [again] = await ok<ScoreLogBoutDto[]>('GET', `/api/matches/${sf.id}/score-log`);
+    const back = { boutIndex: 0, remove: again!.marks.map((m) => m.seq), add: [], reason: 'x' };
+    const tie = await ok<ScoreCorrectionPreviewDto>('POST', url, { ...back, dryRun: true });
+    expect(tie.needsWinner).toBe(true);
+    const blocked = await ok<ScoreCorrectionPreviewDto>('POST', url, {
+      ...back,
+      winner: 'red',
+      dryRun: true,
+    });
+    expect(blocked.blocked).toContain('has already started');
+    const r = await app.fastify.inject({
+      method: 'POST',
+      url,
+      payload: { ...back, winner: 'red' },
+    });
+    expect(r.statusCode).toBe(409);
   });
 });
 

@@ -1,0 +1,187 @@
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_RULES } from '../domain/rules.js';
+import { describeEvents } from '../history/history.js';
+import { planScoreCorrection, type ScoreCorrection } from './correct.js';
+import { projectMatch } from './project.js';
+import { matchOutcome, scoreOf, teamScore } from './selectors.js';
+import { MatchHarness } from './test-harness.js';
+
+const MIN = 60_000;
+
+/** Plan and append a correction that must succeed without asking for a winner. */
+function correct(h: MatchHarness, c: Omit<ScoreCorrection, 'note'> & { note?: string }) {
+  const plan = planScoreCorrection(h.events, { note: 'Wrong match', ...c }, h.now);
+  if (!plan.ok) throw new Error(plan.error.message);
+  expect(plan.needsWinner).toBe(false);
+  h.events.push(...plan.events);
+  h.state = projectMatch(h.events);
+  return plan;
+}
+
+const seqOf = (h: MatchHarness, type: string, nth = 0) =>
+  h.events.filter((e) => e.type === type)[nth]!.seq;
+
+describe('score corrections of an individual match', () => {
+  /** Red wins 2–1 by men, men; white has a hansoku-point from two red hansoku. */
+  function finished() {
+    const h = new MatchHarness({ matchTimeMs: 3 * MIN });
+    h.ok({ type: 'score', side: 'red', technique: 'men' });
+    h.ok({ type: 'hansoku', side: 'red' });
+    h.ok({ type: 'hansoku', side: 'red' });
+    h.ok({ type: 'score', side: 'red', technique: 'men' });
+    h.ok({ type: 'completeMatch' });
+    return h;
+  }
+
+  it('removes a hansoku given by mistake, with the hansoku point it earned', () => {
+    const h = finished();
+    expect(scoreOf(h.bout, 'white')).toBe(1);
+    // The first hansoku was the mistake: its point was earned by the second one.
+    correct(h, { boutIndex: 0, remove: [seqOf(h, 'hansoku_given', 0)], add: [] });
+    expect(h.bout.hansoku).toEqual({ red: 1, white: 0 });
+    expect(scoreOf(h.bout, 'white')).toBe(0);
+    expect(matchOutcome(h.state)).toMatchObject({ winner: 'red', resultType: 'points' });
+    // The original entries stay in the log.
+    expect(h.events.filter((e) => e.type === 'hansoku_given')).toHaveLength(2);
+  });
+
+  it('flips the winner when the corrected score says so', () => {
+    const h = finished();
+    correct(h, {
+      boutIndex: 0,
+      remove: [seqOf(h, 'point_scored', 0), seqOf(h, 'point_scored', 1)],
+      add: [{ side: 'white', mark: 'kote' }],
+    });
+    // White: kote + the hansoku point = 2.
+    expect(matchOutcome(h.state)).toMatchObject({ winner: 'white', resultType: 'points' });
+    expect(h.state.completed).toBe(true);
+  });
+
+  it('adds a missed hansoku and its automatic point', () => {
+    const h = new MatchHarness();
+    h.ok({ type: 'score', side: 'red', technique: 'men' });
+    h.ok({ type: 'hansoku', side: 'white' });
+    h.ok({ type: 'score', side: 'red', technique: 'do' });
+    h.ok({ type: 'completeMatch' });
+    const plan = correct(h, {
+      boutIndex: 0,
+      remove: [],
+      add: [{ side: 'white', mark: 'hansoku' }],
+    });
+    expect(h.bout.hansoku.white).toBe(2);
+    expect(scoreOf(h.bout, 'red')).toBe(3);
+    // A second correction can take the added hansoku off again, point and all.
+    const added = plan.events.find((e) => e.type === 'hansoku_given')!.seq;
+    correct(h, { boutIndex: 0, remove: [added], add: [] });
+    expect(h.bout.hansoku.white).toBe(1);
+    expect(scoreOf(h.bout, 'red')).toBe(2);
+  });
+
+  it('asks who wins when the corrected score is level', () => {
+    const h = finished();
+    const c = { boutIndex: 0, remove: [seqOf(h, 'point_scored', 1)], add: [], note: 'x' };
+    const plan = planScoreCorrection(h.events, c, h.now);
+    expect(plan.ok && plan.needsWinner).toBe(true);
+    const chosen = planScoreCorrection(h.events, { ...c, winner: 'white' }, h.now);
+    expect(chosen.ok && matchOutcome(chosen.after)).toMatchObject({
+      winner: 'white',
+      resultType: 'admin',
+    });
+  });
+
+  it('keeps a declared result', () => {
+    const h = new MatchHarness();
+    h.ok({ type: 'hansoku', side: 'red' });
+    h.ok({ type: 'declareWinner', side: 'red', resultType: 'decision', reason: 'Hantei' });
+    h.ok({ type: 'completeMatch' });
+    correct(h, { boutIndex: 0, remove: [seqOf(h, 'hansoku_given')], add: [] });
+    expect(h.bout.hansoku.red).toBe(0);
+    expect(matchOutcome(h.state)).toMatchObject({ winner: 'red', resultType: 'decision' });
+  });
+
+  it('refuses unfinished matches and marks that are not on the score', () => {
+    const h = new MatchHarness();
+    h.ok({ type: 'score', side: 'red', technique: 'men' });
+    const c = { boutIndex: 0, remove: [seqOf(h, 'point_scored')], add: [], note: '' };
+    expect(planScoreCorrection(h.events, c, h.now).ok).toBe(false);
+    h.ok({ type: 'score', side: 'red', technique: 'men' });
+    h.ok({ type: 'completeMatch' });
+    const loaded = { ...c, remove: [seqOf(h, 'match_loaded')] };
+    expect(planScoreCorrection(h.events, loaded, h.now).ok).toBe(false);
+  });
+
+  it('shows the correction in the history, with removed marks kept', () => {
+    const h = finished();
+    const hansoku = seqOf(h, 'hansoku_given', 1);
+    correct(h, { boutIndex: 0, remove: [hansoku], add: [{ side: 'white', mark: 'men' }] });
+    const log = describeEvents(h.events, { red: null, white: null });
+    expect(log.find((e) => e.seq === hansoku)).toMatchObject({
+      correction: 'removed',
+      undone: false,
+    });
+    expect(log.find((e) => e.type === 'point_scored' && e.correction === 'added')).toBeTruthy();
+    expect(log.find((e) => e.type === 'admin_edit')?.text).toBe(
+      'Admin corrected the score: removed hansoku to Red; added men by White; result: Red wins (Points) (Wrong match)',
+    );
+  });
+});
+
+describe('score corrections of a team match', () => {
+  /** Three bouts: red wins senpo 1–0 at time, chuken is hikiwake 0–0, white wins taisho 2–0. */
+  function finished() {
+    const h = new MatchHarness({}, false);
+    h.ok({
+      type: 'load',
+      rules: { ...DEFAULT_RULES, matchTimeMs: 3 * MIN, enchoEnabled: false },
+      courtId: 1,
+      format: 'team',
+      boutCount: 3,
+    });
+    const runOut = () => {
+      h.ok({ type: 'startTimer' });
+      h.advance(3 * MIN);
+      h.ok({ type: 'expireTimer' });
+    };
+    h.ok({ type: 'score', side: 'red', technique: 'men' });
+    runOut();
+    h.ok({ type: 'completeBout', draw: false });
+    h.ok({ type: 'hansoku', side: 'white' });
+    runOut();
+    h.ok({ type: 'completeBout', draw: false });
+    h.ok({ type: 'score', side: 'white', technique: 'kote' });
+    h.ok({ type: 'score', side: 'white', technique: 'kote' });
+    h.ok({ type: 'completeBout', draw: false });
+    h.ok({ type: 'completeMatch' });
+    return h;
+  }
+
+  it('recomputes the bout and team result when a bout is corrected', () => {
+    const h = finished();
+    // Wins 1–1, ippon 1–2: white.
+    expect(matchOutcome(h.state)).toMatchObject({ winner: 'white', resultType: 'team' });
+    // Chuken: the hansoku belonged to red, not white, and red also scored a do.
+    correct(h, {
+      boutIndex: 1,
+      remove: [seqOf(h, 'hansoku_given')],
+      add: [
+        { side: 'red', mark: 'hansoku' },
+        { side: 'red', mark: 'do' },
+      ],
+    });
+    expect(h.state.bouts[1]?.result).toMatchObject({ winner: 'red', resultType: 'time' });
+    expect(teamScore(h.state)).toEqual({
+      red: { wins: 2, ippon: 2 },
+      white: { wins: 1, ippon: 2 },
+    });
+    expect(matchOutcome(h.state)).toMatchObject({ winner: 'red', resultType: 'team' });
+    // The other bouts are untouched.
+    expect(h.state.bouts[2]?.result).toMatchObject({ winner: 'white', resultType: 'points' });
+  });
+
+  it('turns a won bout into hikiwake when the correction levels it', () => {
+    const h = finished();
+    correct(h, { boutIndex: 0, remove: [seqOf(h, 'point_scored', 0)], add: [] });
+    expect(h.state.bouts[0]?.result).toMatchObject({ winner: null, resultType: 'hikiwake' });
+    expect(matchOutcome(h.state)).toMatchObject({ winner: 'white', reason: 'Wins 0–1' });
+  });
+});
