@@ -4,8 +4,10 @@ import {
   courtLetter,
   positionLabel,
   teamPositions,
+  type BoutResult,
   type LineupMember,
   type Side,
+  type Technique,
 } from '../domain/types.js';
 import type { MatchEvent } from '../events/events.js';
 import { POINT_SYMBOLS, RESULT_LABELS, formatClock } from '../realtime/labels.js';
@@ -149,6 +151,11 @@ export interface MatchEventView {
   undone: boolean;
   /** Added automatically (e.g. the point from a second hansoku). */
   derived: boolean;
+  /**
+   * Changed by an admin score correction: a point or hansoku it took off the score
+   * (`undone` is false for these), or one it added. Absent otherwise.
+   */
+  correction?: 'removed' | 'added';
 }
 
 export interface EventContext {
@@ -158,6 +165,8 @@ export interface EventContext {
   courtNumber?: (courtId: number) => number | null;
   /** A player's name by id, for shimpan changes. */
   personName?: (playerId: number) => string | null;
+  /** A team match: score corrections name their bout. */
+  team?: boolean;
 }
 
 const TECHNIQUE_NAMES = { men: 'men', kote: 'kote', do: 'do', tsuki: 'tsuki' } as const;
@@ -173,7 +182,32 @@ function signedSeconds(ms: number): string {
   return `${s > 0 ? '+' : '−'}${Math.abs(s)}s`;
 }
 
-function describeOne(e: MatchEvent, ctx: EventContext, bySeq: Map<number, MatchEvent>): string {
+/** A point or hansoku in a few words, e.g. "men by Red (Ana)", for score corrections. */
+function markText(e: MatchEvent, ctx: EventContext): string {
+  switch (e.type) {
+    case 'point_scored':
+      return `${TECHNIQUE_NAMES[e.payload.technique]} by ${who(ctx, e.payload.side)}`;
+    case 'hansoku_given':
+      return `hansoku to ${who(ctx, e.payload.side)}`;
+    case 'hansoku_point':
+      return `hansoku point to ${who(ctx, e.payload.side)}`;
+    default:
+      return lowerFirst(describeOne(e, ctx, new Map()));
+  }
+}
+
+function resultText(r: BoutResult, ctx: EventContext): string {
+  return r.winner === null
+    ? 'hikiwake'
+    : `${who(ctx, r.winner)} wins (${RESULT_LABELS[r.resultType]})`;
+}
+
+function describeOne(
+  e: MatchEvent,
+  ctx: EventContext,
+  bySeq: Map<number, MatchEvent>,
+  causedBy: (seq: number) => MatchEvent[] = () => [],
+): string {
   switch (e.type) {
     case 'match_loaded': {
       const n = e.payload.courtId !== null ? ctx.courtNumber?.(e.payload.courtId) : null;
@@ -225,6 +259,22 @@ function describeOne(e: MatchEvent, ctx: EventContext, bySeq: Map<number, MatchE
         const o = e.payload.outcome;
         return `Admin set result: ${who(ctx, o.winner)} wins${o.reason ? ` (${o.reason})` : ''}`;
       }
+      if (e.payload.kind === 'score_corrected') {
+        const { removed, result, outcome, note } = e.payload;
+        const marks = (list: (MatchEvent | undefined)[]) =>
+          list.flatMap((x) => (x ? [markText(x, ctx)] : [])).join(', ');
+        const changes = [
+          removed.length ? `removed ${marks(removed.map((s) => bySeq.get(s)))}` : '',
+          causedBy(e.seq).length ? `added ${marks(causedBy(e.seq))}` : '',
+        ].filter(Boolean);
+        const what = ctx.team ? ` of bout ${e.boutIndex + 1}` : '';
+        const res = outcome
+          ? `; result: ${resultText(outcome, ctx)}`
+          : result
+            ? `; bout result: ${resultText(result, ctx)}`
+            : '';
+        return `Admin corrected the score${what}: ${changes.join('; ')}${res}${note ? ` (${note})` : ''}`;
+      }
       if (e.payload.kind === 'shimpan_changed') {
         const { before, after, by, note } = e.payload;
         const name = (id: number) => ctx.personName?.(id) ?? `player #${id}`;
@@ -249,15 +299,30 @@ const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 /** Plain-language log of a match, oldest first. */
 export function describeEvents(events: readonly MatchEvent[], ctx: EventContext): MatchEventView[] {
   const undone = undoneSeqs(events);
+  // Without the operator's undos, only what score corrections removed is left.
+  const removed = undoneSeqs(events.filter((e) => e.type !== 'event_undone'));
   const bySeq = new Map(events.map((e) => [e.seq, e]));
-  return events.map((e) => ({
-    seq: e.seq,
-    at: e.at,
-    type: e.type,
-    text: describeOne(e, ctx, bySeq),
-    undone: undone.has(e.seq),
-    derived: e.causedBySeq !== null,
-  }));
+  const isCorrection = (seq: number | null) => {
+    const e = seq === null ? undefined : bySeq.get(seq);
+    return e?.type === 'admin_edit' && e.payload.kind === 'score_corrected';
+  };
+  const causedBy = (seq: number) => events.filter((x) => x.causedBySeq === seq);
+  return events.map((e) => {
+    const correction = removed.has(e.seq)
+      ? 'removed'
+      : isCorrection(e.causedBySeq)
+        ? 'added'
+        : undefined;
+    return {
+      seq: e.seq,
+      at: e.at,
+      type: e.type,
+      text: describeOne(e, ctx, bySeq, causedBy),
+      undone: undone.has(e.seq) && correction !== 'removed',
+      derived: e.causedBySeq !== null && correction !== 'added',
+      ...(correction ? { correction } : {}),
+    };
+  });
 }
 
 /** A match as listed in history views. */
@@ -286,3 +351,67 @@ export interface MatchLogDto {
   match: MatchHistoryDto;
   events: MatchEventView[];
 }
+
+/** A point or hansoku on a bout's score, as an admin can remove it. */
+export interface ScoreLogMarkDto {
+  seq: number;
+  side: Side;
+  type: 'point_scored' | 'hansoku_given' | 'hansoku_point';
+  technique: Technique | null;
+}
+
+/** One bout's score, mark by mark, for correcting it. */
+export interface ScoreLogBoutDto {
+  /** Senpo, Jiho, … or Daihyosen; null in an individual match. */
+  label: string | null;
+  red: string | null;
+  white: string | null;
+  /** In the order they were scored. */
+  marks: ScoreLogMarkDto[];
+  /** Team bouts: how the bout ended. */
+  result: BoutResult | null;
+}
+
+/** Every bout's marks still in effect, oldest first. */
+export function scoreLog(events: readonly MatchEvent[], state: MatchState): ScoreLogBoutDto[] {
+  const undone = undoneSeqs(events);
+  const team = teamSummary(state);
+  return state.bouts.map((b, i) => ({
+    label: team?.bouts[i]?.label ?? null,
+    red: team?.bouts[i]?.red?.name ?? null,
+    white: team?.bouts[i]?.white?.name ?? null,
+    marks: events.flatMap((e): ScoreLogMarkDto[] => {
+      if (e.boutIndex !== i || undone.has(e.seq)) return [];
+      if (e.type === 'point_scored') {
+        return [{ seq: e.seq, side: e.payload.side, type: e.type, technique: e.payload.technique }];
+      }
+      if (e.type === 'hansoku_given' || e.type === 'hansoku_point') {
+        return [{ seq: e.seq, side: e.payload.side, type: e.type, technique: null }];
+      }
+      return [];
+    }),
+    result: b.result ?? null,
+  }));
+}
+
+/** What a score correction would do, before it is saved. */
+export interface ScoreCorrectionPreviewDto {
+  /** The corrected bout's score. */
+  score: ScoreSummary;
+  /** Team bouts: the corrected bout's result. */
+  boutResult: BoutResult | null;
+  /** The match result now and after the correction. */
+  before: BoutResult | null;
+  after: BoutResult | null;
+  /** The corrected score decides nothing; the admin must choose who wins. */
+  needsWinner: boolean;
+  winnerChanged: boolean;
+  /** Why it cannot be saved, e.g. the winner's next match has already started. */
+  blocked: string | null;
+}
+
+/** A bout's score summary, for previews of corrections. */
+export const boutScoreSummary = (state: MatchState, boutIndex: number): ScoreSummary | null => {
+  const b = state.bouts[boutIndex];
+  return b ? boutScore(b, state.rules.pointsToWin) : null;
+};

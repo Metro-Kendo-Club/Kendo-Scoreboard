@@ -2,7 +2,10 @@ import {
   DEFAULT_RULES,
   NO_SHIMPAN,
   activeBout,
+  boutScoreSummary,
+  matchOutcome,
   parseShimpanIds,
+  planScoreCorrection,
   sameShimpan,
   shimpanIdList,
   type ShimpanIds,
@@ -16,9 +19,12 @@ import {
   type ErrorInfo,
   type LineupIds,
   type MatchCommand,
+  type MatchEvent,
   type MatchState,
   type OperatorCommand,
   type RulesConfig,
+  type ScoreCorrection,
+  type ScoreCorrectionPreviewDto,
   type Side,
 } from '@kendo/shared';
 import { and, eq, inArray, isNotNull, or } from 'drizzle-orm';
@@ -44,7 +50,7 @@ export interface MatchServiceOptions {
   log?: { error: (obj: unknown, msg?: string) => void };
 }
 
-const err = (code: ErrorInfo['code'], message: string): Ack => ({
+const err = (code: ErrorInfo['code'], message: string): { ok: false; error: ErrorInfo } => ({
   ok: false,
   error: { code, message },
 });
@@ -259,23 +265,11 @@ export class MatchService {
     const m = this.db.select().from(matches).where(eq(matches.id, matchId)).get();
     if (!m) return err('MATCH_NOT_FOUND', 'Match not found');
     if (m.resultType === 'bye') return err('WRONG_MATCH', 'A bye has no result to change');
-    const entry = sideOf(m, winner);
-    if (entry === null) return err('MATCH_NOT_READY', 'That side has no competitor yet');
-    // The winner and loser may already be in later matches; those must not have started.
-    const loser = sideOf(m, opponentOf(winner));
-    for (const [to, side, who] of [
-      [m.nextMatchId, m.nextSide, entry],
-      [m.loserNextMatchId, m.loserNextSide, loser],
-    ] as const) {
-      if (to === null || side === null) continue;
-      const next = this.db.select().from(matches).where(eq(matches.id, to)).get();
-      if (next && hasStarted(next) && sideOf(next, side) !== who) {
-        return err(
-          'MATCH_STARTED',
-          `The next match (${next.matchNumber ?? next.id}) has already started. Correct that one first.`,
-        );
-      }
+    if (sideOf(m, winner) === null) {
+      return err('MATCH_NOT_READY', 'That side has no competitor yet');
     }
+    const blocked = this.nextMatchStarted(m, winner);
+    if (blocked) return err('MATCH_STARTED', blocked);
     return this.apply(
       matchId,
       m.courtId,
@@ -286,6 +280,69 @@ export class MatchService {
       },
       null,
     );
+  }
+
+  /**
+   * Why `winner` cannot become the match's winner: the match the winner or loser moves on
+   * to has started with someone else in that place. Null when nothing is in the way.
+   */
+  private nextMatchStarted(m: typeof matches.$inferSelect, winner: Side): string | null {
+    for (const [to, side, who] of [
+      [m.nextMatchId, m.nextSide, sideOf(m, winner)],
+      [m.loserNextMatchId, m.loserNextSide, sideOf(m, opponentOf(winner))],
+    ] as const) {
+      if (to === null || side === null) continue;
+      const next = this.db.select().from(matches).where(eq(matches.id, to)).get();
+      if (next && hasStarted(next) && sideOf(next, side) !== who) {
+        return `The next match (${next.matchNumber ?? next.id}) has already started. Correct that one first.`;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Admin: correct one bout's score in a finished match (remove points or hansoku entered
+   * by mistake, add missed ones). The bout and match results are worked out again and
+   * the winner moves on in the bracket, unless their next match has already started.
+   * With `dryRun`, only previews what the correction would do.
+   */
+  adminCorrectScore(
+    matchId: number,
+    input: Omit<ScoreCorrection, 'note'> & { reason: string; dryRun: boolean },
+  ): Ack<ScoreCorrectionPreviewDto> {
+    const m = this.db.select().from(matches).where(eq(matches.id, matchId)).get();
+    if (!m) return err('MATCH_NOT_FOUND', 'Match not found');
+    if (m.status !== 'completed' || m.resultType === 'bye') {
+      return err('WRONG_MATCH', 'Only a finished match can have its score corrected');
+    }
+    const plan = planScoreCorrection(
+      loadMatchEvents(this.db, matchId),
+      { ...input, note: input.reason },
+      this.now(),
+    );
+    if (!plan.ok) return { ok: false, error: plan.error };
+    const before = matchOutcome(plan.before);
+    const after = plan.needsWinner ? null : matchOutcome(plan.after);
+    const winnerChanged = after !== null && after.winner !== (before?.winner ?? null);
+    const score = boutScoreSummary(plan.after, input.boutIndex);
+    if (!score) return err('VALIDATION', 'That bout was not fought in this match');
+    const preview: ScoreCorrectionPreviewDto = {
+      score,
+      boutResult: m.format === 'team' ? (plan.after.bouts[input.boutIndex]?.result ?? null) : null,
+      before,
+      after,
+      needsWinner: plan.needsWinner,
+      winnerChanged,
+      blocked: winnerChanged && after?.winner ? this.nextMatchStarted(m, after.winner) : null,
+    };
+    if (input.dryRun) return { ok: true, data: preview };
+    if (!input.reason) return err('VALIDATION', 'A reason is required');
+    if (plan.needsWinner) {
+      return err('VALIDATION', 'The corrected score does not decide the match. Choose who wins.');
+    }
+    if (preview.blocked) return err('MATCH_STARTED', preview.blocked);
+    this.persist(matchId, m.courtId, plan.events, null);
+    return { ok: true, data: preview };
   }
 
   /** Admin: take an unfinished match off its court, back to the front of the queue. Clears its scores. */
@@ -436,14 +493,25 @@ export class MatchService {
     clientCmdId: string | null,
     extra?: (tx: Executor) => void,
   ): Ack {
-    const now = this.now();
     const state = projectMatch(loadMatchEvents(this.db, matchId));
-    const result = decide(state, cmd, now);
+    const result = decide(state, cmd, this.now());
     if (!result.ok) return { ok: false, error: result.error };
+    this.persist(matchId, courtId, result.events, clientCmdId, extra);
+    return OK;
+  }
 
+  /** Append events, keep the match row in step, re-arm the timer and notify screens. */
+  private persist(
+    matchId: number,
+    courtId: number | null,
+    events: MatchEvent[],
+    clientCmdId: string | null,
+    extra?: (tx: Executor) => void,
+  ): void {
+    const now = this.now();
     const touched = new Set<number>();
     if (courtId !== null) touched.add(courtId);
-    const next = appendMatchEvents(this.db, matchId, result.events, {
+    const next = appendMatchEvents(this.db, matchId, events, {
       courtId,
       clientCmdId,
       afterAppend: (tx, s, events) => {
@@ -454,7 +522,6 @@ export class MatchService {
     if (courtId !== null) this.scheduleExpiry(matchId, courtId, next);
     for (const c of touched) this.opts.onCourtChanged(c);
     if (touched.size === 0) this.opts.onCourtChanged(null);
-    return OK;
   }
 
   private scheduleExpiry(matchId: number, courtId: number, state: MatchState): void {
@@ -517,7 +584,7 @@ function syncMatchRow(
   const outcome = state.override ?? state.finalOutcome;
   if (state.completed && outcome) {
     const before = tx
-      .select({ status: matches.status })
+      .select({ status: matches.status, completedAt: matches.completedAt })
       .from(matches)
       .where(eq(matches.id, matchId))
       .get();
@@ -526,7 +593,8 @@ function syncMatchRow(
         status: 'completed',
         winnerSide: outcome.winner,
         resultType: outcome.resultType,
-        completedAt: now,
+        // A later correction keeps the time the match actually finished.
+        completedAt: before?.completedAt ?? now,
         queuePosition: null,
       })
       .where(eq(matches.id, matchId))

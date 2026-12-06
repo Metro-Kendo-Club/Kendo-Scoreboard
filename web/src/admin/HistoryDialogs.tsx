@@ -91,14 +91,22 @@ export function MatchLogDialog({
             {data.events.map((e) => (
               <li
                 key={e.seq}
-                className={`flex gap-3 px-3 py-1.5 text-sm ${e.undone ? 'opacity-50' : ''}`}
+                className={`flex gap-3 px-3 py-1.5 text-sm ${e.undone || e.correction === 'removed' ? 'opacity-50' : ''}`}
               >
                 <span className="shrink-0 font-mono text-neutral-500">{timeOfDay(e.at)}</span>
-                <span className={`flex-1 ${e.undone ? 'line-through' : ''}`}>
+                <span
+                  className={`flex-1 ${e.undone || e.correction === 'removed' ? 'line-through' : ''}`}
+                >
                   {e.text}
                   {e.derived && <span className="ml-1 text-xs text-neutral-400">(automatic)</span>}
                 </span>
                 {e.undone && <span className="shrink-0 text-xs text-amber-300">undone</span>}
+                {e.correction === 'removed' && (
+                  <span className="shrink-0 text-xs text-red-300">removed by admin</span>
+                )}
+                {e.correction === 'added' && (
+                  <span className="shrink-0 text-xs text-emerald-300">added by admin</span>
+                )}
               </li>
             ))}
           </ol>

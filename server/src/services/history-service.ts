@@ -1,5 +1,6 @@
 import {
   describeEvents,
+  scoreLog,
   scoreSummary,
   teamSummary,
   type AdminMatchDto,
@@ -7,6 +8,7 @@ import {
   type MatchLogDto,
   type PlayerHistoryDto,
   type PlayerMatchDto,
+  type ScoreLogBoutDto,
 } from '@kendo/shared';
 import { and, eq, inArray, isNull, ne, or } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
@@ -106,8 +108,17 @@ export class HistoryService {
       white: m.white,
       courtNumber: (id) => courtNumbers.get(id) ?? null,
       personName: (id) => names.get(id) ?? null,
+      team: m.format === 'team',
     });
     return { match: this.withScore(m), events };
+  }
+
+  /** Every bout's points and hansoku still in effect, for correcting a finished match. */
+  scoreLog(matchId: number): ScoreLogBoutDto[] {
+    if (!this.db.select({ id: matches.id }).from(matches).where(eq(matches.id, matchId)).get()) {
+      throw notFound('Match');
+    }
+    return scoreLog(loadMatchEvents(this.db, matchId), matchState(this.db, matchId));
   }
 
   private withScore(m: AdminMatchDto): MatchHistoryDto {
