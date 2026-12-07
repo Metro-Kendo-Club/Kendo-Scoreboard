@@ -159,6 +159,24 @@ describe('renderDivisionReport', () => {
     expect(html).toContain('Not played');
   });
 
+  it('prints the score sheets in match number order, whichever finished first', () => {
+    const [a, b] = [match(1, 1, 0, 'Ana', 'Ben', 'red'), match(2, 1, 1, 'Carl', 'Dina', 'white')];
+    const out = renderDivisionReport({
+      tournamentName: 'Cup',
+      divisionName: 'Open',
+      rules: DEFAULT_RULES,
+      bracket: bracketOf([a, b]),
+      matches: [
+        { ...b, completedAt: 1 },
+        { ...a, completedAt: 2 },
+      ],
+      generatedAt: new Date('2026-10-19T09:00:00'),
+    });
+    const sheets = out.slice(out.indexOf('class="sheets"'));
+    expect(sheets.indexOf('>#1<')).toBeGreaterThan(-1);
+    expect(sheets.indexOf('>#1<')).toBeLessThan(sheets.indexOf('>#2<'));
+  });
+
   it('orders the results like the sheet: white, its score, winner, red score, red', () => {
     const out = renderDivisionReport({
       tournamentName: 'Cup',

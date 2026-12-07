@@ -380,16 +380,12 @@ function matchSheetHtml(m: ReportMatch): string {
   </article>`;
 }
 
-/** Every match that was played, as score sheets in the order they finished. */
+/** Every match that was played, as score sheets in match number order. */
 function matchSheets(matches: ReportMatch[]): string {
   const last = Number.MAX_SAFE_INTEGER;
   const played = matches
     .filter((m) => m.started && (m.status === 'completed' || m.status === 'in_progress'))
-    .sort(
-      (a, b) =>
-        (a.completedAt ?? last) - (b.completedAt ?? last) ||
-        (a.matchNumber ?? last) - (b.matchNumber ?? last),
-    );
+    .sort((a, b) => (a.matchNumber ?? last) - (b.matchNumber ?? last));
   if (played.length === 0) return '';
   return `<section class="sheets">
     <h2>Score sheets</h2>
