@@ -103,7 +103,11 @@ export async function createApp(opts: AppOptions): Promise<App> {
   }));
   const brackets = new BracketService(db, { onChanged: notifyChange });
   const imports = new ImportService(db, () => notifyChange([]));
-  const teams = new TeamService(db, () => notifyChange([]));
+  const teams = new TeamService(
+    db,
+    () => notifyChange([]),
+    (teamId, before) => matches.followTeamSheet(teamId, before),
+  );
   const history = new HistoryService(db);
   const pdf = new PdfRenderer(opts.browserPath === undefined ? findBrowser() : opts.browserPath);
   const reports = new ReportService(db, brackets, history, pdf);
