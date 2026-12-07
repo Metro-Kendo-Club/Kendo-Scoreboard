@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_RULES } from '../domain/rules.js';
-import { describeEvents } from '../history/history.js';
+import { describeEvents, matchChanges } from '../history/history.js';
 import { planScoreCorrection, type ScoreCorrection } from './correct.js';
 import { projectMatch } from './project.js';
 import { matchOutcome, scoreOf, teamScore } from './selectors.js';
@@ -183,5 +183,51 @@ describe('score corrections of a team match', () => {
     correct(h, { boutIndex: 0, remove: [seqOf(h, 'point_scored', 0)], add: [] });
     expect(h.state.bouts[0]?.result).toMatchObject({ winner: null, resultType: 'hikiwake' });
     expect(matchOutcome(h.state)).toMatchObject({ winner: 'white', reason: 'Wins 0–1' });
+  });
+});
+
+describe('matchChanges', () => {
+  const names: Record<number, string> = { 1: 'Tanaka', 2: 'Cruz', 3: 'Reyes' };
+  const ctx = { personName: (id: number) => names[id] ?? null, entryName: () => null };
+  const shimpan = (shushin: number | null) => ({ shushin, fukushin: [null, null] as [null, null] });
+
+  it('keeps what was recorded on court for the report to strike through, with who and why', () => {
+    const h = new MatchHarness({ matchTimeMs: 3 * MIN });
+    // Noting the shimpan for the first time is not a change; replacing one is.
+    h.ok({
+      type: 'setShimpan',
+      before: shimpan(null),
+      after: shimpan(1),
+      by: 'operator',
+      note: '',
+    });
+    h.ok({ type: 'score', side: 'red', technique: 'men' });
+    h.ok({ type: 'hansoku', side: 'red' });
+    h.ok({ type: 'hansoku', side: 'red' });
+    h.ok({ type: 'score', side: 'red', technique: 'kote' });
+    h.ok({ type: 'completeMatch' });
+    correct(h, { boutIndex: 0, remove: [seqOf(h, 'hansoku_given', 0)], add: [] });
+    h.ok({ type: 'setShimpan', before: shimpan(1), after: shimpan(2), by: 'admin', note: 'Sheet' });
+
+    const c = matchChanges(h.events, ctx);
+    // Before the fix white had the hansoku point and red two ▲; the winner is unchanged.
+    expect(c.bouts[0]?.score).toMatchObject({ red: ['M', 'K'], white: ['H'] });
+    expect(c.bouts[0]?.score.hansoku).toEqual({ red: 2, white: 0 });
+    expect(c.outcome).toBeNull();
+    expect(c.shimpan.shushin).toBe('Tanaka');
+    expect(c.notes).toEqual([
+      { by: 'admin', what: 'Score corrected', reasons: ['Wrong match'] },
+      { by: 'admin', what: 'Shimpan changed', reasons: ['Sheet'] },
+    ]);
+  });
+
+  it('reports nothing for a match played without changes', () => {
+    const h = new MatchHarness();
+    h.ok({ type: 'score', side: 'white', technique: 'do' });
+    h.ok({ type: 'score', side: 'white', technique: 'do' });
+    h.ok({ type: 'completeMatch' });
+    const c = matchChanges(h.events, ctx);
+    expect(c.bouts).toEqual([null]);
+    expect(c.notes).toEqual([]);
   });
 });

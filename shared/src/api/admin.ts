@@ -305,6 +305,11 @@ export const setShimpanSchema = shimpanIdsSchema.extend({
 });
 export type SetShimpan = z.input<typeof setShimpanSchema>;
 
+export const setRecordedBySchema = z.object({
+  /** Who kept the score sheet; empty clears it. */
+  name: z.string().trim().max(100),
+});
+
 /** Preset reasons offered by the operator and admin "Return to queue" forms. */
 export const RETURN_TO_QUEUE_REASONS = ['Loaded by mistake', 'Player not ready', 'Wrong lineup'];
 
@@ -377,6 +382,8 @@ export interface AdminMatchDto extends MatchSummary {
   /** Team matches: who fights each position. */
   lineup: Lineup | null;
   shimpan: Shimpan | null;
+  /** Who kept the score sheet, as an admin noted it; null when nobody is noted. */
+  recordedBy: string | null;
   /** Encho settings for this match when they differ from the division's. */
   encho: EnchoOverride | null;
   divisionId: number | null;

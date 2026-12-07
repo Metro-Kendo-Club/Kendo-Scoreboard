@@ -914,6 +914,19 @@ export class AdminService {
     this.opts.onChanged([courtId]);
   }
 
+  /** Who kept the score sheet, for the report: any time, even after the match. */
+  setRecordedBy(matchId: number, name: string): AdminMatchDto {
+    const m = this.db.select({ id: matches.id }).from(matches).where(eq(matches.id, matchId)).get();
+    if (!m) throw notFound('Match');
+    this.db
+      .update(matches)
+      .set({ recordedBy: name || null })
+      .where(eq(matches.id, matchId))
+      .run();
+    this.opts.onChanged([]);
+    return this.getMatch(matchId);
+  }
+
   /** Only matches that have never been loaded can be deleted, and never bracket matches. */
   deleteMatch(matchId: number): void {
     const m = this.requireWaitingMatch(matchId);
