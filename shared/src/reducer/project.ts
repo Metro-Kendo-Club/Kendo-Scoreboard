@@ -8,6 +8,7 @@ import {
   startTimer,
   stopTimer,
 } from '../timer/timer.js';
+import type { Lineup, LineupMember, Side } from '../domain/types.js';
 import { initialMatchState, newBout, type BoutState, type MatchState } from './state.js';
 
 /**
@@ -196,6 +197,8 @@ export function applyEvent(state: MatchState, e: MatchEvent): MatchState {
     case 'admin_edit': {
       const p = e.payload;
       if (p.kind === 'set_result') return { ...next, completed: true, override: p.outcome };
+      if (p.kind === 'lineup_changed')
+        return p.lineup && next.loaded ? relineup(next, p.lineup) : next;
       if (p.kind !== 'score_corrected') return next;
       const corrected = p.result ? bout((b) => ({ ...b, result: p.result })) : next;
       return p.outcome ? { ...corrected, finalOutcome: p.outcome } : corrected;
@@ -204,6 +207,30 @@ export function applyEvent(state: MatchState, e: MatchEvent): MatchState {
     case 'event_undone':
       return next;
   }
+}
+
+/**
+ * A corrected lineup: names change, while points and results stay with their position. A
+ * daihyosen representative follows their position too.
+ */
+function relineup(state: MatchState, lineup: Lineup): MatchState {
+  const was = state.lineup;
+  const moved = (side: Side, m: LineupMember | null) => {
+    const pos = m ? (was?.[side].findIndex((x) => x?.playerId === m.playerId) ?? -1) : -1;
+    return pos < 0 ? m : (lineup[side][pos] ?? null);
+  };
+  const bouts = state.bouts.map((b) =>
+    b.representatives
+      ? {
+          ...b,
+          representatives: {
+            red: moved('red', b.representatives.red),
+            white: moved('white', b.representatives.white),
+          },
+        }
+      : b,
+  );
+  return { ...state, lineup, bouts };
 }
 
 /** Derive current match state by replaying the full event log (ordered by seq). */

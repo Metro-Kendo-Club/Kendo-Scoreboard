@@ -40,7 +40,7 @@ export function MatchEditor({ match, onClose }: { match: AdminMatchDto; onClose:
         {match.status === 'in_progress' && ' · on court now'}
       </p>
       {match.status === 'in_progress' && <ReturnToQueueForm matchId={match.id} onDone={onClose} />}
-      {waiting && match.format === 'team' && match.lineup && (
+      {(waiting || match.started) && match.format === 'team' && match.lineup && (
         <LineupEditor match={match} onDone={onClose} />
       )}
       {waiting && match.format !== 'team' && match.divisionId !== null && (
@@ -387,7 +387,8 @@ function ResultEditor({ match, onDone }: { match: AdminMatchDto; onDone: () => v
 /**
  * Who fights each position in a team match. Starts from the team's roster order; any
  * registered player can stand in, and an empty position is a fusensho for the opponent.
- * Until a team has finished a match, it fights exactly as on its team sheet.
+ * Until a team has finished a match, it fights exactly as on its team sheet. Once the
+ * match is on a court or finished, this corrects who really fought, with a reason.
  */
 function LineupEditor({ match, onDone }: { match: AdminMatchDto; onDone: () => void }) {
   const lineup = match.lineup ?? { red: [], white: [] };
@@ -398,6 +399,7 @@ function LineupEditor({ match, onDone }: { match: AdminMatchDto; onDone: () => v
   const [teams, setTeams] = useState<TeamDto[]>([]);
   const save = useAction();
   const load = useAction();
+  const correcting = match.status === 'in_progress' || match.status === 'completed';
   const size = lineup.red.length;
   const labels = teamPositions(size === 3 ? 3 : 5).map(positionLabel);
 
@@ -415,7 +417,7 @@ function LineupEditor({ match, onDone }: { match: AdminMatchDto; onDone: () => v
 
   const teamOf = (side: Side) => teams.find((t) => t.id === match[side]?.teamId);
   /** Before its first finished match a team fights exactly as on its team sheet. */
-  const locked = (side: Side) => teamOf(side)?.finishedCount === 0;
+  const locked = (side: Side) => !correcting && teamOf(side)?.finishedCount === 0;
   const sheet = (side: Side) =>
     labels.map((_, i) =>
       String(teamOf(side)?.members.find((m) => m.position === i)?.playerId ?? ''),
@@ -479,10 +481,11 @@ function LineupEditor({ match, onDone }: { match: AdminMatchDto; onDone: () => v
 
   return (
     <section className="flex flex-col gap-3 rounded-xl border border-neutral-800 p-3">
-      <h3 className="font-semibold">Lineup</h3>
+      <h3 className="font-semibold">{correcting ? 'Correct the lineup' : 'Lineup'}</h3>
       <p className="text-sm text-neutral-400">
-        Who fights each position. Changes are possible until the match is loaded on a court, and
-        each one is kept in the match history.
+        {correcting
+          ? 'Who really fought each position, e.g. a change on the day that was not entered. Points, hansoku and bout results stay with their position; only the names change, and the report strikes through the old ones. A later match this team moved on to with this lineup is updated too, unless it has started or its lineup was changed.'
+          : 'Who fights each position. Changes are possible until the match is loaded on a court, and each one is kept in the match history.'}
       </p>
       {lockedNames.length > 0 && (
         <p className="text-sm text-amber-300">
@@ -511,20 +514,39 @@ function LineupEditor({ match, onDone }: { match: AdminMatchDto; onDone: () => v
           </div>
         ))}
       </div>
-      <Field label="Note (optional, kept in the match history)">
+      <Field
+        label={
+          correcting
+            ? 'Reason (required, kept in the match history)'
+            : 'Note (optional, kept in the match history)'
+        }
+      >
         <input
           className={inputClass}
           value={note}
-          placeholder="e.g. Team asked to swap chuken and fukusho"
+          maxLength={500}
+          placeholder={
+            correcting
+              ? 'e.g. Senpo arrived late; substitute fought'
+              : 'e.g. Team asked to swap chuken and fukusho'
+          }
           onChange={(e) => setNote(e.target.value)}
         />
       </Field>
       <ErrorText error={save.error} />
       <div>
         <Button
-          tone="primary"
-          disabled={save.pending || players === null || (locked('red') && locked('white'))}
+          tone={correcting ? 'danger' : 'primary'}
+          disabled={
+            save.pending ||
+            players === null ||
+            (locked('red') && locked('white')) ||
+            (correcting && !note.trim())
+          }
           onClick={async () => {
+            if (correcting && !window.confirm('Change who is recorded as fighting this match?')) {
+              return;
+            }
             const toIds = (side: Side) => current(side).map((v) => (v ? Number(v) : null));
             const ok = await save.run(() =>
               api('PUT', `/api/matches/${match.id}/lineup`, {
@@ -536,7 +558,7 @@ function LineupEditor({ match, onDone }: { match: AdminMatchDto; onDone: () => v
             if (ok) onDone();
           }}
         >
-          Save lineup
+          {correcting ? 'Correct lineup' : 'Save lineup'}
         </Button>
       </div>
     </section>

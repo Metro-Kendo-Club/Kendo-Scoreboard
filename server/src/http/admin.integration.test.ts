@@ -8,6 +8,7 @@ import type {
   CourtBoardDto,
   DivisionDto,
   EntryDto,
+  MatchHistoryDto,
   MatchLogDto,
   PlayerDto,
   ServerToClientEvents,
@@ -767,9 +768,32 @@ describe('team divisions', () => {
       reason: 'Fusensho',
     });
 
-    // Once loaded, the lineup is fixed.
-    const late = await api('PUT', `/api/matches/${m.id}/lineup`, { red, white });
-    expect(late.body).toMatchObject({ ok: false, error: { code: 'MATCH_STARTED' } });
+    // Once loaded, the lineup can only be corrected, with a reason, even in a team's first
+    // match: e.g. a substitute fought senpo but was never entered.
+    const fixed = {
+      red: [sub.id, ...red.slice(1)],
+      white: [...white.slice(0, 2), red[0]!, ...white.slice(3)],
+    };
+    const noReason = await api('PUT', `/api/matches/${m.id}/lineup`, fixed);
+    expect(noReason.body).toMatchObject({
+      ok: false,
+      error: { message: expect.stringContaining('reason') },
+    });
+    const corrected = await ok<AdminMatchDto>('PUT', `/api/matches/${m.id}/lineup`, {
+      ...fixed,
+      note: 'Changed on the day',
+    });
+    expect(corrected.lineup!.red[0]?.name).toBe('Koki Tomokiyo');
+    const after = await op.emitWithAck('court:join', { courtNumber: 1, role: 'operator' });
+    const now = after.ok ? after.data.current!.state : null;
+    expect(now?.lineup?.red[0]?.name).toBe('Koki Tomokiyo');
+    // A name in the empty chuken does not undo the fusensho it was played as.
+    expect(now?.lineup?.white[2]?.name).toBe('Chi Señires');
+    expect(now?.bouts[2]?.result).toMatchObject({ winner: 'red', resultType: 'forfeit' });
+    const log = await ok<MatchLogDto>('GET', `/api/matches/${m.id}/log`);
+    expect(log.events.at(-1)?.text).toBe(
+      'Admin corrected who fought: Red (Mixed Team 1) senpo Koki Tomokiyo (was Chi Señires); White (Mixed Team 8) chuken Chi Señires (was empty) (Changed on the day)',
+    );
     expect((await api('DELETE', `/api/teams/${team1!.id}`)).body).toMatchObject({
       error: { code: 'TEAM_IN_MATCHES' },
     });
@@ -844,6 +868,55 @@ describe('team divisions', () => {
       reason: 'test',
     });
     expect(late.body).toMatchObject({ ok: false, error: { code: 'MATCH_STARTED' } });
+  });
+
+  it('corrects who fought a finished match, and the lineup its winner carried on', async () => {
+    await start();
+    const div = await teamDivision();
+    await ok('POST', '/api/teams/roster/commit', {
+      divisionId: div.id,
+      text: [1, 2, 3].map((n) => `${n}\tA${n}\tB${n}\tC${n}\tD${n}\tE${n}`).join('\n'),
+    });
+    const [t1, t2, t3] = await ok<TeamDto[]>('GET', '/api/teams');
+    const t = await ok<TournamentDto>('GET', '/api/tournament');
+    const create = (body: object) =>
+      ok<AdminMatchDto>('POST', '/api/matches', { divisionId: div.id, ...body });
+    const semi = await create({ redTeamId: t1!.id, whiteTeamId: t2!.id, courtId: t.courts[0]!.id });
+    const final = await create({ redFromMatchId: semi.id, whiteTeamId: t3!.id });
+    const op: Client = connect(url, { transports: ['websocket'], reconnection: false });
+    clients.push(op);
+    await op.emitWithAck('court:join', { courtNumber: 1, role: 'operator' });
+    await op.emitWithAck('match:load', { matchId: semi.id, clientCmdId: 'load-semi-0001' });
+    for (const technique of ['men', 'kote'] as const) {
+      await op.emitWithAck('match:command', {
+        type: 'score',
+        side: 'red',
+        technique,
+        matchId: semi.id,
+        clientCmdId: `semi-${technique}`,
+      });
+    }
+    await ok('PUT', `/api/matches/${semi.id}/result`, { winner: 'red', reason: 'test' });
+
+    // Team 1's senpo was really a substitute and its jiho and chuken swapped.
+    const sub = await ok<PlayerDto>('POST', '/api/players', { name: 'Sub' });
+    const ids = (side: 'red' | 'white') => semi.lineup![side].map((x) => x?.playerId ?? null);
+    const [, b, c, d, e] = ids('red');
+    await ok('PUT', `/api/matches/${semi.id}/lineup`, {
+      red: [sub.id, c, b, d, e],
+      white: ids('white'),
+      note: 'Paper sheet',
+    });
+    const history = await ok<MatchHistoryDto[]>('GET', '/api/history');
+    const played = history.find((m) => m.id === semi.id)!;
+    expect(played.team!.bouts.map((x) => x.red?.name)).toEqual(['Sub', 'C1', 'B1', 'D1', 'E1']);
+    // The points stay with the senpo bout.
+    expect(played.team!.bouts[0]!.score.red).toEqual(['M', 'K']);
+    expect(played.lineup!.red[0]?.name).toBe('Sub');
+    const f = history.find((m) => m.id === final.id)!;
+    expect(f.lineup!.red.map((x) => x?.name)).toEqual(['Sub', 'C1', 'B1', 'D1', 'E1']);
+    const finalLog = await ok<MatchLogDto>('GET', `/api/matches/${final.id}/log`);
+    expect(finalLog.events.at(-1)?.text).toContain(`Lineup of match ${semi.matchNumber} corrected`);
   });
 
   it('sends the semi-final losers to a fight for 3rd place set up before play', async () => {

@@ -92,12 +92,17 @@ export const eventPayloadSchemas = {
       after: entryPair,
       note: z.string().max(500),
     }),
-    /** Team matches: player ids per position (null = empty), before and after the change. */
+    /**
+     * Team matches: player ids per position (null = empty), before and after the change.
+     * `lineup` is set when an admin corrects who fought a match already on a court: it
+     * replaces the names snapshotted at load, while points and results keep their position.
+     */
     z.object({
       kind: z.literal('lineup_changed'),
       before: lineupIdsSchema,
       after: lineupIdsSchema,
       note: z.string().max(500),
+      lineup: lineupSchema.optional(),
     }),
     /** The match's shushin and fukushin, noted or corrected at any time, even after it ended. */
     z.object({
