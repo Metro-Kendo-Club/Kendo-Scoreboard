@@ -14,6 +14,7 @@ const base: MatchHistoryDto = {
   format: 'individual',
   lineup: null,
   shimpan: null,
+  label: null,
   recordedBy: null,
   encho: null,
   slot: 0,

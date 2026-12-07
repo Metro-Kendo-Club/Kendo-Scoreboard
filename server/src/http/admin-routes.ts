@@ -4,6 +4,7 @@ import {
   idParamSchema,
   setLineupSchema,
   setShimpanSchema,
+  setLabelSchema,
   setRecordedBySchema,
   setPlayersSchema,
   returnToQueueSchema,
@@ -136,6 +137,11 @@ export function registerAdminRoutes(
   app.put('/api/matches/:id/shimpan', async (req) => {
     const { note, ...ids } = parse(setShimpanSchema, req.body);
     unwrap(matches.setShimpan(idOf(req), ids, 'admin', note));
+    return ok(admin.getMatch(idOf(req)));
+  });
+  app.put('/api/matches/:id/label', async (req) => {
+    const input = parse(setLabelSchema, req.body);
+    unwrap(matches.adminSetLabel(idOf(req), input.label, input.note));
     return ok(admin.getMatch(idOf(req)));
   });
   app.put('/api/matches/:id/recorded-by', async (req) =>

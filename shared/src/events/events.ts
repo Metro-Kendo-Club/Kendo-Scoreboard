@@ -107,6 +107,13 @@ export const eventPayloadSchemas = {
       by: z.enum(['admin', 'operator']),
       note: z.string().max(500),
     }),
+    /** The match's stage label, e.g. "Semifinal A" (null = none), changed at any time. */
+    z.object({
+      kind: z.literal('label_changed'),
+      before: z.string().nullable(),
+      after: z.string().nullable(),
+      note: z.string().max(500),
+    }),
     /**
      * A finished match's score corrected in the bout `boutIndex`. The `removed` points and
      * hansoku stop counting but stay in the log; marks added follow as events caused by

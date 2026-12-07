@@ -126,6 +126,28 @@ describe('history', () => {
       ['Match finished: Red (Ana) wins (Points)', false],
     ]);
   });
+
+  it("changes a finished match's stage, logs it and lists it on the report", async () => {
+    const { div, sf } = await playedBracket();
+    const relabel = (label: string, note = '') =>
+      ok<MatchHistoryDto>('PUT', `/api/matches/${sf.id}/label`, { label, note });
+    expect(await relabel('Semifinal A', 'Typo on the day')).toMatchObject({
+      label: 'Semifinal A',
+      roundLabel: 'Semifinal A',
+      status: 'completed',
+      winnerSide: 'red',
+    });
+    await relabel('Semifinal A'); // unchanged: not logged again
+    // Cleared, a bracket match falls back to its round's name.
+    expect(await relabel('  ')).toMatchObject({ label: null, roundLabel: 'Semi-final' });
+    const log = await ok<MatchLogDto>('GET', `/api/matches/${sf.id}/log`);
+    expect(log.events.slice(-2).map((e) => e.text)).toEqual([
+      'Admin set the stage to Semifinal A (Typo on the day)',
+      'Admin cleared the stage (was Semifinal A)',
+    ]);
+    const report = await app.fastify.inject({ url: `/api/divisions/${div.id}/report` });
+    expect(report.body).toContain('Stage changed — Typo on the day');
+  });
 });
 
 describe('score corrections', () => {
