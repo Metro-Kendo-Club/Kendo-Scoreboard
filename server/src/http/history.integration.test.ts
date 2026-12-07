@@ -241,6 +241,9 @@ describe('score corrections', () => {
     );
     const report = await app.fastify.inject({ url: `/api/divisions/${div.id}/report` });
     expect(report.body).toContain('Ending corrected — Judges called hantei');
+    const final = await app.fastify.inject({ url: `/api/divisions/${div.id}/report?final=1` });
+    expect(final.body).toContain('Final results');
+    expect(final.body).not.toContain('Ending corrected');
   });
 });
 
