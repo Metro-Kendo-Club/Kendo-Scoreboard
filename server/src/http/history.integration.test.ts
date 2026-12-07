@@ -209,9 +209,9 @@ describe('division report', () => {
     expect(r.statusCode).toBe(200);
     expect(r.headers['content-type']).toContain('text/html');
     expect(r.body).toContain('Metro Ken Cup');
-    // Two men by red; the first is circled, next to the middle.
+    // Two men by red, right of the winner in the results; the first is circled, next to it.
     expect(r.body).toContain(
-      '<span class="pt">M</span><span class="pt first">M</span><span class="sep">–</span>',
+      '<td class="score"><span class="pt first">M</span><span class="pt">M</span></td>',
     );
   });
 
