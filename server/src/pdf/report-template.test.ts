@@ -215,6 +215,30 @@ describe('renderDivisionReport', () => {
   });
 });
 
+describe('the report bracket', () => {
+  it('keeps the line into the next round red for whoever went through, even if they lose it', () => {
+    // Ana wins her semi-final, then loses the final to Dina.
+    const ms = [
+      match(1, 1, 0, 'Ana', 'Ben', 'red'),
+      match(2, 1, 1, 'Carl', 'Dina', 'white'),
+      match(3, 2, 0, 'Ana', 'Dina', 'white'),
+    ];
+    const html = renderDivisionReport({
+      tournamentName: 'Cup',
+      divisionName: 'Open',
+      rules: DEFAULT_RULES,
+      bracket: bracketOf(ms),
+      matches: ms,
+      generatedAt: new Date(0),
+    });
+    const red = (kind: 'h' | 'v') => html.match(new RegExp(`class="ln ${kind} on"`, 'g'))?.length;
+    // Semis: the winners' stubs and lines out (4); final: both lines in and Dina's line out (3).
+    expect(red('h')).toBe(7);
+    // Only the winner's half of each join: Ana and Dina in the semis, Dina in the final.
+    expect(red('v')).toBe(3);
+  });
+});
+
 describe('scoreHtml', () => {
   it('circles only the first point of the match', () => {
     const html = scoreHtml({

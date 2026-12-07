@@ -138,12 +138,14 @@ function bracketHtml(bracket: BracketDto, width: number): string {
   });
 
   let prev: (number | undefined)[] = [];
+  let advanced: boolean[] = [];
   let lastCenter: number | null = null;
   bracket.rounds.forEach((r, ri) => {
     const x0 = L + ri * W;
     const xm = x0 + W / 2;
     out.push(`<div class="round" style="left:${xm}mm;width:${W / 2}mm">${esc(r.label)}</div>`);
     const centers: (number | undefined)[] = [];
+    const decided: boolean[] = [];
     r.matches.forEach((m, i) => {
       const k = m.slot ?? i;
       const yr = ri === 0 ? rowY(2 * k) : prev[2 * k];
@@ -152,8 +154,12 @@ function bracketHtml(bracket: BracketDto, width: number): string {
       const yc = (yr + yw) / 2;
       const done = m.status === 'completed' && m.winnerSide !== null;
       const won = (side: Side) => done && m.winnerSide === side;
-      hl(x0, xm, yr, won('red'));
-      hl(x0, xm, yw, won('white'));
+      // A line into a later round stays red all the way: whoever is on it went through the
+      // match before. Only the vertical join shows who goes through this one.
+      const into = (side: Side, j: number) =>
+        ri === 0 ? won(side) : (advanced[2 * k + j] ?? false);
+      hl(x0, xm, yr, into('red', 0));
+      hl(x0, xm, yw, into('white', 1));
       vl(xm, yr, yc, won('red'));
       vl(xm, yc, yw, won('white'));
       hl(xm, x0 + W, yc, done);
@@ -162,9 +168,11 @@ function bracketHtml(bracket: BracketDto, width: number): string {
         out.push(`<div class="lbl" style="left:${xm + 1}mm;top:${yc - 3.4}mm">${label}</div>`);
       }
       centers[k] = yc;
+      decided[k] = done;
       if (ri === rounds - 1 && k === 0) lastCenter = yc;
     });
     prev = centers;
+    advanced = decided;
   });
 
   const final = bracket.rounds.at(-1)?.matches[0];
