@@ -3,6 +3,7 @@ import { DEFAULT_RULES } from '../domain/rules.js';
 import { timerValueMs } from '../timer/timer.js';
 import { decide } from './decide.js';
 import { projectMatch, undoneSeqs } from './project.js';
+import { matchChanges } from '../history/history.js';
 import {
   canStartDaihyosen,
   canStartEncho,
@@ -878,5 +879,47 @@ describe('team matches', () => {
     expect(h.err({ type: 'startDaihyosen', red: 1, white: 5 })).toBe('INVALID');
     h.ok({ type: 'startDaihyosen', red: 2, white: 0 });
     expect(h.bout.representatives).toEqual({ red: member(12, 'C'), white: member(20, 'X') });
+  });
+
+  it('corrects who fought after the match: names change, points and results stay put', () => {
+    const h = withLineup(['A', 'B', 'C'], ['X', 'Y', 'Z']);
+    playBout(h, 'red');
+    playBout(h, 'white');
+    playBout(h, null);
+    h.ok({ type: 'startDaihyosen', red: 2, white: 0 });
+    const ids = { red: [10, 11, 12], white: [20, 21, 22] };
+    // Red's senpo was really S (a substitute) and its chuken and jiho swapped places.
+    const after = { red: [30, 12, 11], white: ids.white };
+    const lineup = {
+      red: [member(30, 'S'), member(12, 'C'), member(11, 'B')],
+      white: h.state.lineup!.white,
+    };
+    h.ok({ type: 'adminCorrectLineup', before: ids, after, lineup, note: 'From the sheet' });
+    expect(h.state.lineup?.red.map((m) => m?.name)).toEqual(['S', 'C', 'B']);
+    const points = (i: number) => h.state.bouts[i]!.points.map((p) => p.side);
+    expect(points(0)).toEqual(['red', 'red']);
+    expect(points(1)).toEqual(['white', 'white']);
+    expect(h.state.bouts.map((b) => b.result?.winner ?? null)).toEqual([
+      'red',
+      'white',
+      null,
+      null,
+    ]);
+    // The daihyosen representative was sent from chuken, now B.
+    expect(h.bout.representatives?.red).toEqual(member(11, 'B'));
+    const names: Record<number, string> = { 10: 'A', 11: 'B', 12: 'C', 30: 'S' };
+    const c = matchChanges(h.events, {
+      personName: (id) => names[id] ?? null,
+      entryName: () => null,
+    });
+    expect(c.replaced.red).toEqual(['A', 'B', 'C']);
+    expect(c.notes).toEqual([
+      { by: 'admin', what: 'Lineup corrected', reasons: ['From the sheet'] },
+    ]);
+    // Only a match played on a court has a lineup to correct.
+    const waiting = new MatchHarness({}, false);
+    expect(waiting.err({ type: 'adminCorrectLineup', before: ids, after, lineup, note: 'x' })).toBe(
+      'NOT_LOADED',
+    );
   });
 });

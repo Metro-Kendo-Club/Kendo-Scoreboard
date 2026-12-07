@@ -286,8 +286,23 @@ function describeOne(
         return `Admin ${after === null ? 'cleared the stage' : `set the stage to ${after}`}${before !== null ? ` (was ${before})` : ''}${note ? ` (${note})` : ''}`;
       }
       if (e.payload.kind === 'lineup_changed') {
-        const { before, after } = e.payload;
+        const { before, after, lineup } = e.payload;
         const labels = teamPositions(after.red.length === 3 ? 3 : 5);
+        if (lineup) {
+          // A correction of who fought: name the players, old and new.
+          const name = (id: number | null | undefined) =>
+            id == null ? 'empty' : (ctx.personName?.(id) ?? `player #${id}`);
+          const changed = SIDES.flatMap((side) =>
+            labels.flatMap((label, i) =>
+              before[side][i] !== after[side][i]
+                ? [
+                    `${who(ctx, side)} ${label} ${name(after[side][i])} (was ${name(before[side][i])})`,
+                  ]
+                : [],
+            ),
+          );
+          return `Admin corrected who fought: ${changed.join('; ')}${e.payload.note ? ` (${e.payload.note})` : ''}`;
+        }
         const changed = SIDES.flatMap((side) => {
           const positions = labels.filter((_, i) => before[side][i] !== after[side][i]);
           return positions.length ? [`${who(ctx, side)} ${positions.join(', ')}`] : [];
@@ -545,7 +560,9 @@ export function matchChanges(events: readonly MatchEvent[], ctx: ChangesContext)
     if (e.type !== 'admin_edit') continue;
     const p = e.payload;
     if (p.kind === 'players_changed') note('admin', 'Players changed', p.note);
-    if (p.kind === 'lineup_changed') note('admin', 'Lineup changed', p.note);
+    if (p.kind === 'lineup_changed') {
+      note('admin', p.lineup ? 'Lineup corrected' : 'Lineup changed', p.note);
+    }
     if (p.kind === 'label_changed') note('admin', 'Stage changed', p.note);
     const replacedSomeone = (x: { before: ShimpanIds; after: ShimpanIds }) =>
       [x.before.shushin, ...x.before.fukushin].some(

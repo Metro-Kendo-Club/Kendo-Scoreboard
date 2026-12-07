@@ -19,6 +19,7 @@ import {
   type Ack,
   type ErrorInfo,
   type LineupIds,
+  type LineupMember,
   type MatchCommand,
   type MatchEvent,
   type MatchState,
@@ -419,12 +420,14 @@ export class MatchService {
    * tournament may stand in (a substitute); null leaves a position empty, a fusensho for
    * the opponent. Until a team has finished a match it fights exactly as on its team
    * sheet: no swaps, substitutes or emptied positions. Changes are logged in the history.
+   * A match on a court or finished is corrected instead, with a reason (`correctLineup`).
    */
   adminSetLineup(matchId: number, after: LineupIds, note: string): Ack {
     const m = this.db.select().from(matches).where(eq(matches.id, matchId)).get();
     if (!m) return err('MATCH_NOT_FOUND', 'Match not found');
-    if (m.status !== 'scheduled' && m.status !== 'on_deck') {
-      return err('MATCH_STARTED', 'The lineup can only be changed before the match is loaded');
+    const correcting = hasStarted(m);
+    if (correcting && !note.trim()) {
+      return err('VALIDATION', 'Give a reason for correcting the lineup of a played match');
     }
     if (m.format !== 'team' || m.divisionId === null || !m.lineupJson) {
       return err('VALIDATION', 'Only team matches have a lineup');
@@ -437,16 +440,19 @@ export class MatchService {
     if (new Set(ids).size !== ids.length) {
       return err('VALIDATION', 'A player can only fight once in a match');
     }
-    if (ids.length > 0) {
-      const found = this.db
-        .select({ id: players.id })
-        .from(players)
-        .where(and(inArray(players.id, ids), eq(players.tournamentId, m.tournamentId)))
-        .all();
-      if (found.length !== ids.length) {
-        return err('VALIDATION', 'Some players were not found in this tournament');
-      }
+    const found =
+      ids.length === 0
+        ? []
+        : this.db
+            .select({ playerId: players.id, name: players.name, rank: players.rank })
+            .from(players)
+            .where(and(inArray(players.id, ids), eq(players.tournamentId, m.tournamentId)))
+            .all();
+    if (found.length !== ids.length) {
+      return err('VALIDATION', 'Some players were not found in this tournament');
     }
+    const before = JSON.parse(m.lineupJson) as LineupIds;
+    if (correcting) return this.correctLineup(m, before, after, found, note);
     for (const [side, teamId] of [
       ['red', m.redTeamId],
       ['white', m.whiteTeamId],
@@ -473,7 +479,6 @@ export class MatchService {
         );
       }
     }
-    const before = JSON.parse(m.lineupJson) as LineupIds;
     return this.apply(
       matchId,
       m.courtId,
@@ -486,6 +491,83 @@ export class MatchService {
           .where(eq(matches.id, matchId))
           .run(),
     );
+  }
+
+  /**
+   * Correct who fought each position of a match on a court or finished, e.g. a change made
+   * on the day that was never entered. The first-match lock is for planning, so it does not
+   * apply. Points and results keep their position; only the names change. A later match the
+   * team was carried into (Winner/Loser of #N) that has not started and still has the
+   * uncorrected lineup takes the corrected one.
+   */
+  private correctLineup(
+    m: typeof matches.$inferSelect,
+    before: LineupIds,
+    after: LineupIds,
+    people: LineupMember[],
+    note: string,
+  ): Ack {
+    const byId = new Map(people.map((p) => [p.playerId, p]));
+    const named = (ids: (number | null)[]) =>
+      ids.map((id) => (id === null ? null : (byId.get(id) ?? null)));
+    const same = (a: (number | null)[], b: (number | null)[]) =>
+      a.length === b.length && a.every((id, i) => id === b[i]);
+    if (same(before.red, after.red) && same(before.white, after.white)) return OK;
+    const res = this.apply(
+      m.id,
+      m.courtId,
+      {
+        type: 'adminCorrectLineup',
+        before,
+        after,
+        lineup: { red: named(after.red), white: named(after.white) },
+        note,
+      },
+      null,
+      (tx) =>
+        void tx
+          .update(matches)
+          .set({ lineupJson: JSON.stringify({ red: after.red, white: after.white }) })
+          .where(eq(matches.id, m.id))
+          .run(),
+    );
+    if (!res.ok) return res;
+    for (const side of SIDES) {
+      const teamId = sideOf(m, side);
+      if (teamId === null || same(before[side], after[side])) continue;
+      for (const nextId of [m.nextMatchId, m.loserNextMatchId]) {
+        const next =
+          nextId === null
+            ? undefined
+            : this.db.select().from(matches).where(eq(matches.id, nextId)).get();
+        if (!next?.lineupJson || hasStarted(next)) continue;
+        const was = JSON.parse(next.lineupJson) as LineupIds;
+        const at = SIDES.find((s) => sideOf(next, s) === teamId && same(was[s], before[side]));
+        if (!at) continue;
+        const carried = { ...was, [at]: after[side] };
+        this.apply(
+          next.id,
+          next.courtId,
+          {
+            type: 'adminSetLineup',
+            before: was,
+            after: carried,
+            note:
+              m.matchNumber !== null
+                ? `Lineup of match ${m.matchNumber} corrected`
+                : 'Lineup of the previous match corrected',
+          },
+          null,
+          (tx) =>
+            void tx
+              .update(matches)
+              .set({ lineupJson: JSON.stringify(carried) })
+              .where(eq(matches.id, next.id))
+              .run(),
+        );
+      }
+    }
+    return OK;
   }
 
   /**

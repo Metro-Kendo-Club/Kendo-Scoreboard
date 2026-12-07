@@ -69,6 +69,17 @@ export type MatchCommand =
       after: ShimpanIds;
       by: 'admin' | 'operator';
       note: string;
+    }
+  /**
+   * Correct who fought each position of a match already on a court or finished; `lineup`
+   * is `after` with names. Points and results stay with their position.
+   */
+  | {
+      type: 'adminCorrectLineup';
+      before: LineupIds;
+      after: LineupIds;
+      lineup: Lineup;
+      note: string;
     };
 
 export interface EntryPair {
@@ -170,6 +181,24 @@ export function decide(state: MatchState, cmd: MatchCommand, now: number): Decid
       after: cmd.after,
       by: cmd.by,
       note: cmd.note,
+    });
+    return batch.result();
+  }
+
+  if (cmd.type === 'adminCorrectLineup') {
+    if (!state.loaded || state.format !== 'team') {
+      return fail('NOT_LOADED', 'Only a team match played on a court has a lineup to correct');
+    }
+    const size = state.lineup?.red.length ?? 0;
+    if (cmd.lineup.red.length !== size || cmd.lineup.white.length !== size) {
+      return fail('INVALID', 'The lineup must have one entry per position');
+    }
+    batch.add('admin_edit', {
+      kind: 'lineup_changed',
+      before: cmd.before,
+      after: cmd.after,
+      note: cmd.note,
+      lineup: cmd.lineup,
     });
     return batch.result();
   }
