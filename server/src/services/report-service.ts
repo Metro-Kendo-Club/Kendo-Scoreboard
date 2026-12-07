@@ -29,14 +29,15 @@ export class ReportService {
     private readonly pdf: PdfRenderer,
   ) {}
 
-  html(divisionId: number): string {
-    return renderDivisionReport(this.data(divisionId));
+  /** `final`: only the final results, without what changed after each match started. */
+  html(divisionId: number, final: boolean): string {
+    return renderDivisionReport({ ...this.data(divisionId), final });
   }
 
-  async pdfFile(divisionId: number): Promise<{ filename: string; pdf: Buffer }> {
+  async pdfFile(divisionId: number, final: boolean): Promise<{ filename: string; pdf: Buffer }> {
     const data = this.data(divisionId);
-    const pdf = await this.pdf.render(renderDivisionReport(data));
-    return { filename: `${fileStem(data)}.pdf`, pdf };
+    const pdf = await this.pdf.render(renderDivisionReport({ ...data, final }));
+    return { filename: `${fileStem(data)}${final ? ' - final results' : ''}.pdf`, pdf };
   }
 
   /** Paper score sheets for the matches not played yet, a backup for the courts. */

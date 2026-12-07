@@ -372,32 +372,34 @@ describe('team matches in the report', () => {
     expect(html).toContain('<td class="fouls red">▲</td>');
   });
 
-  it('strikes through what a later change replaced and says who changed it and why', () => {
-    const changed = renderDivisionReport({
-      tournamentName: 'Cup',
-      divisionName: 'Teams',
-      rules: DEFAULT_RULES,
-      bracket: null,
-      matches: [
-        {
-          ...teamMatch,
-          changes: {
-            bouts: [
-              {
-                score: { red: ['M'], white: ['D'], hansoku: { red: 0, white: 1 }, encho: false },
-                endMark: '✓',
-              },
-              null,
-            ],
-            outcome: { winner: 'white', resultType: 'team', reason: null },
-            replaced: { red: [null, 'Old Lim'], white: [] },
-            shimpan: { shushin: null, fukushin: [null, null] },
-            notes: [{ by: 'admin', what: 'Score corrected (Senpo)', reasons: ['Wrong bout'] }],
-          },
+  const withChanges = {
+    tournamentName: 'Cup',
+    divisionName: 'Teams',
+    rules: DEFAULT_RULES,
+    bracket: null,
+    matches: [
+      {
+        ...teamMatch,
+        changes: {
+          bouts: [
+            {
+              score: { red: ['M'], white: ['D'], hansoku: { red: 0, white: 1 }, encho: false },
+              endMark: '✓',
+            },
+            null,
+          ],
+          outcome: { winner: 'white', resultType: 'team', reason: null },
+          replaced: { red: [null, 'Old Lim'], white: [] },
+          shimpan: { shushin: null, fukushin: [null, null] },
+          notes: [{ by: 'admin', what: 'Score corrected (Senpo)', reasons: ['Wrong bout'] }],
         },
-      ],
-      generatedAt: new Date(0),
-    });
+      },
+    ],
+    generatedAt: new Date(0),
+  };
+
+  it('strikes through what a later change replaced and says who changed it and why', () => {
+    const changed = renderDivisionReport(withChanges);
     expect(changed).toContain('<s class="was">Old Lim</s> Carl Lim');
     // Red's points before the fix, struck through, then the latest.
     expect(changed).toContain('<s class="was"><span class="pt">M</span></s>');
@@ -407,6 +409,25 @@ describe('team matches in the report', () => {
     expect(changed).toContain('<s class="was">Metro B (Team result)</s> Metro A');
     expect(changed).toContain('<b>Admin</b>: Score corrected (Senpo) — Wrong bout');
     expect(changed).toContain('<span class="changed">· changed</span>');
+  });
+
+  it('shows only the latest values in the final results version', () => {
+    const final = renderDivisionReport({ ...withChanges, final: true });
+    expect(final).toContain('Final results');
+    expect(final).toContain('<td class="player red">Carl Lim');
+    expect(final).toContain('Winner</span> Metro A (Points)</span>');
+    expect(final).toContain('<td class="fouls"></td>');
+    for (const gone of [
+      'Old Lim',
+      'Metro B (Team result)',
+      'class="was',
+      'Score corrected',
+      'Wrong bout',
+      '· changed',
+      'Struck through',
+    ]) {
+      expect(final).not.toContain(gone);
+    }
   });
 });
 

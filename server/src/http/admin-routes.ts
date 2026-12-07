@@ -199,15 +199,17 @@ export function registerAdminRoutes(
   app.get('/api/players/:id/history', async (req) => ok(history.playerHistory(idOf(req))));
   app.get('/api/matches/:id/log', async (req) => ok(history.matchLog(idOf(req))));
 
-  // Printable report (also the fallback when no browser is available for PDFs).
+  // Printable report (also the fallback when no browser is available for PDFs); ?final=1
+  // leaves out what changed after each match started.
+  const finalOf = (req: { query: unknown }) => (req.query as { final?: string }).final === '1';
   app.get('/api/divisions/:id/report', async (req, reply) =>
     reply
       .type('text/html; charset=utf-8')
       .header('cache-control', 'no-cache')
-      .send(reports.html(idOf(req))),
+      .send(reports.html(idOf(req), finalOf(req))),
   );
   app.get('/api/divisions/:id/report.pdf', async (req, reply) => {
-    const { filename, pdf } = await reports.pdfFile(idOf(req));
+    const { filename, pdf } = await reports.pdfFile(idOf(req), finalOf(req));
     return reply
       .type('application/pdf')
       .header('content-disposition', `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`)

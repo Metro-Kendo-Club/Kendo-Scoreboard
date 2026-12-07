@@ -30,6 +30,8 @@ export interface DivisionReport {
   /** Every real match in the division (bracket and stand-alone), no byes. */
   matches: ReportMatch[];
   generatedAt: Date;
+  /** Only the final results: no struck-through old values, change lists or "· changed". */
+  final?: boolean;
 }
 
 export interface Standings {
@@ -381,7 +383,7 @@ function matchSheetHtml(m: ReportMatch): string {
 }
 
 /** Every match that was played, as score sheets in match number order. */
-function matchSheets(matches: ReportMatch[]): string {
+function matchSheets(matches: ReportMatch[], final: boolean): string {
   const last = Number.MAX_SAFE_INTEGER;
   const played = matches
     .filter((m) => m.started && (m.status === 'completed' || m.status === 'in_progress'))
@@ -389,7 +391,7 @@ function matchSheets(matches: ReportMatch[]): string {
   if (played.length === 0) return '';
   return `<section class="sheets">
     <h2>Score sheets</h2>
-    <p class="legend">Points: M men · K kote · D do · T tsuki · H from hansoku — the first point is circled. ▲ one per hansoku. Between the points: E encho · Hantei · × hikiwake. <s class="was">Struck through</s>: what was recorded before a later change.</p>
+    <p class="legend">Points: M men · K kote · D do · T tsuki · H from hansoku — the first point is circled. ▲ one per hansoku. Between the points: E encho · Hantei · × hikiwake.${final ? '' : ' <s class="was">Struck through</s>: what was recorded before a later change.'}</p>
     ${played.map(matchSheetHtml).join('')}
   </section>`;
 }
@@ -455,8 +457,9 @@ function standingsHtml(s: Standings): string {
 
 /** Self-contained printable HTML for one division: standings, bracket, and all results. */
 export function renderDivisionReport(r: DivisionReport): string {
+  const matches = r.final ? r.matches.map((m) => ({ ...m, changes: null })) : r.matches;
   const size = pageSize(r.bracket);
-  const standings = r.bracket ? bracketStandings(r.bracket, r.matches) : null;
+  const standings = r.bracket ? bracketStandings(r.bracket, matches) : null;
   const generated = r.generatedAt.toLocaleString('en-GB', {
     day: 'numeric',
     month: 'short',
@@ -468,7 +471,7 @@ export function renderDivisionReport(r: DivisionReport): string {
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${esc(r.tournamentName)} – ${esc(r.divisionName)}</title>
+<title>${esc(r.tournamentName)} – ${esc(r.divisionName)}${r.final ? ' – Final results' : ''}</title>
 <style>
   @page { size: ${size.width}mm ${size.height}mm; margin: 10mm; }
   * { box-sizing: border-box; }
@@ -551,14 +554,14 @@ ${SHEET_CSS}
 <body>
   <header>
     <div><div class="tournament">${esc(r.tournamentName)}</div><h1>${esc(r.divisionName)}</h1></div>
-    <div class="meta-line">${r.shimpanCho ? `Shimpan-cho: ${esc(r.shimpanCho.name)}<br>` : ''}${esc(rulesLine(r.rules))}<br>Generated ${esc(generated)}</div>
+    <div class="meta-line">${r.final ? 'Final results<br>' : ''}${r.shimpanCho ? `Shimpan-cho: ${esc(r.shimpanCho.name)}<br>` : ''}${esc(rulesLine(r.rules))}<br>Generated ${esc(generated)}</div>
   </header>
   ${standings ? standingsHtml(standings) : ''}
   ${r.bracket ? bracketHtml(r.bracket, size.width - 20) : ''}
   <section class="${r.bracket ? 'results-page' : ''}">
     <h2>Results</h2>
-    ${resultsTable(r.matches)}
+    ${resultsTable(matches)}
   </section>
-  ${matchSheets(r.matches)}
+  ${matchSheets(matches, r.final ?? false)}
 </body></html>`;
 }
