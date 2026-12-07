@@ -281,7 +281,7 @@ export type SetResult = z.input<typeof setResultSchema>;
 
 /**
  * Correct one bout of a finished match: remove points or hansoku by their seq, add
- * missed ones. `dryRun` previews the corrected score and result without saving.
+ * missed ones, or say how it ended. `dryRun` previews the corrected score and result without saving.
  */
 export const correctScoreSchema = z.object({
   boutIndex: z.number().int().min(0).max(10),
@@ -295,6 +295,14 @@ export const correctScoreSchema = z.object({
   /** The point really scored first: one on the bout by seq, or one of `add` by index. */
   first: z
     .union([z.object({ seq: id }), z.object({ added: z.number().int().min(0).max(19) })])
+    .nullable()
+    .default(null),
+  /** How the bout ended, when that is corrected too; a hantei names its winner. */
+  ending: z
+    .union([
+      z.object({ type: z.enum(['score', 'encho', 'hikiwake']) }),
+      z.object({ type: z.literal('decision'), winner: z.enum(SIDES) }),
+    ])
     .nullable()
     .default(null),
   /** Required to save; kept in the match history. */

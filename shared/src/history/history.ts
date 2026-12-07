@@ -260,7 +260,7 @@ function describeOne(
         return `Admin set result: ${who(ctx, o.winner)} wins${o.reason ? ` (${o.reason})` : ''}`;
       }
       if (e.payload.kind === 'score_corrected') {
-        const { removed, result, outcome, note, first } = e.payload;
+        const { removed, result, outcome, note, first, ending } = e.payload;
         const marks = (list: (MatchEvent | undefined)[]) =>
           list.flatMap((x) => (x ? [markText(x, ctx)] : [])).join(', ');
         const changes = [
@@ -268,13 +268,18 @@ function describeOne(
           causedBy(e.seq).length ? `added ${marks(causedBy(e.seq))}` : '',
           first ? `first point: ${marks([bySeq.get(first)])}` : '',
         ].filter(Boolean);
-        const what = ctx.team ? ` of bout ${e.boutIndex + 1}` : '';
+        if (ending && changes.length) changes.push('how it ended');
         const res = outcome
           ? `; result: ${resultText(outcome, ctx)}`
           : result
             ? `; bout result: ${resultText(result, ctx)}`
             : '';
-        return `Admin corrected the score${what}: ${changes.join('; ')}${res}${note ? ` (${note})` : ''}`;
+        const head = changes.length
+          ? `Admin corrected the score${ctx.team ? ` of bout ${e.boutIndex + 1}` : ''}: ${changes.join('; ')}${res}`
+          : ctx.team
+            ? `Admin corrected how bout ${e.boutIndex + 1} ended${result ? `: ${resultText(result, ctx)}` : ''}${outcome ? `; result: ${resultText(outcome, ctx)}` : ''}`
+            : `Admin corrected how the match ended${outcome ? `: ${resultText(outcome, ctx)}` : ''}`;
+        return `${head}${note ? ` (${note})` : ''}`;
       }
       if (e.payload.kind === 'shimpan_changed') {
         const { before, after, by, note } = e.payload;
@@ -501,13 +506,16 @@ export function matchChanges(events: readonly MatchEvent[], ctx: ChangesContext)
   const latest = projectMatch(events);
   const recorded = projectMatch(events.filter((e) => !fixSeqs.has(e.seq)));
 
-  const bouts = latest.bouts.map((b, i): BoutBefore | null => {
-    const was = recorded.bouts[i];
+  // An individual match's one bout ends with the match result.
+  const ended = (s: MatchState, i: number) =>
+    s.format === 'team' ? s.bouts[i]?.result : outcomeOf(s);
+  const bouts = latest.bouts.map((_, i): BoutBefore | null => {
     const now = boutScoreSummary(latest, i);
     const before = boutScoreSummary(recorded, i);
-    if (!was || !now || !before) return null;
-    if (sameScore(now, before) && sameResult(b.result, was.result)) return null;
-    return { score: before, endMark: was.result ? endMark(was.result) : null };
+    const was = ended(recorded, i);
+    if (!now || !before) return null;
+    if (sameScore(now, before) && sameResult(ended(latest, i), was)) return null;
+    return { score: before, endMark: was ? endMark(was) : null };
   });
   const outcome = sameResult(outcomeOf(latest), outcomeOf(recorded)) ? null : outcomeOf(recorded);
 
@@ -558,7 +566,7 @@ export function matchChanges(events: readonly MatchEvent[], ctx: ChangesContext)
     if (!n) notes.push({ by, what, reasons: r ? [r] : [] });
     else if (r && !n.reasons.includes(r)) n.reasons.push(r);
   };
-  const corrected = new Set<number>();
+  const corrected: Record<string, Set<number>> = {};
   for (const e of after) {
     if (e.type === 'match_unloaded') note(e.payload.by, 'Returned to the queue', e.payload.note);
     if (e.type !== 'admin_edit') continue;
@@ -575,18 +583,22 @@ export function matchChanges(events: readonly MatchEvent[], ctx: ChangesContext)
     if (p.kind === 'shimpan_changed' && replacedSomeone(p)) note(p.by, 'Shimpan changed', p.note);
     if (p.kind === 'set_result') note('admin', 'Result set', p.note);
     if (p.kind === 'score_corrected') {
-      corrected.add(e.boutIndex);
-      note('admin', 'Score corrected', p.note);
+      const marks = p.removed.length || p.first || after.some((x) => x.causedBySeq === e.seq);
+      const what = marks || !p.ending ? 'Score corrected' : 'Ending corrected';
+      (corrected[what] ??= new Set()).add(e.boutIndex);
+      note('admin', what, p.note);
     }
   }
   // Name the corrected bouts of a team match once every correction is in.
   const team = teamSummary(latest);
-  const fix = notes.find((n) => n.what === 'Score corrected');
-  if (fix && team) {
-    fix.what += ` (${[...corrected]
-      .sort((a, b) => a - b)
-      .map((i) => team.bouts[i]?.label ?? `Bout ${i + 1}`)
-      .join(', ')})`;
+  for (const [what, set] of Object.entries(corrected)) {
+    const fix = notes.find((n) => n.what === what);
+    if (fix && team) {
+      fix.what += ` (${[...set]
+        .sort((a, b) => a - b)
+        .map((i) => team.bouts[i]?.label ?? `Bout ${i + 1}`)
+        .join(', ')})`;
+    }
   }
   return { bouts, outcome, replaced, shimpan, notes };
 }

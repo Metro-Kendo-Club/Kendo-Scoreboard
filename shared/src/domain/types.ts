@@ -41,6 +41,14 @@ export type ResultType = (typeof RESULT_TYPES)[number];
 export const DECLARABLE_RESULT_TYPES = ['decision', 'forfeit'] as const;
 export type DeclarableResultType = (typeof DECLARABLE_RESULT_TYPES)[number];
 
+/**
+ * How an admin can say a finished bout ended when correcting it: `score` works it out
+ * from the score (points, lead at time, or encho when the bout went to encho), `encho`
+ * gives it to the side ahead, `decision` is a hantei, `hikiwake` a level team bout.
+ */
+export const BOUT_ENDINGS = ['score', 'encho', 'decision', 'hikiwake'] as const;
+export type BoutEnding = (typeof BOUT_ENDINGS)[number];
+
 /** A division and its matches are either individual (player vs player) or team (team vs team). */
 export const MATCH_FORMATS = ['individual', 'team'] as const;
 export type MatchFormat = (typeof MATCH_FORMATS)[number];

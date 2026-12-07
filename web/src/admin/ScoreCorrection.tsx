@@ -38,6 +38,8 @@ export function ScoreCorrectionEditor({
   const [winner, setWinner] = useState<Side | null>(null);
   /** The point chosen as the first: one on the bout by seq, or an added one by index. */
   const [first, setFirst] = useState<CorrectScore['first']>(null);
+  /** How the bout really ended, when the admin corrects that too. */
+  const [ending, setEnding] = useState<CorrectScore['ending']>(null);
   const [reason, setReason] = useState('');
   const [checked, setChecked] = useState<{ key: string; data: ScoreCorrectionPreviewDto } | null>(
     null,
@@ -55,18 +57,26 @@ export function ScoreCorrectionEditor({
 
   const bout = bouts?.[boutIndex];
   const firstChanged = !!first && !('seq' in first && first.seq === bout?.first);
-  const changed = remove.length > 0 || add.length > 0 || firstChanged;
+  const changed = remove.length > 0 || add.length > 0 || firstChanged || !!ending;
   const body = (dryRun: boolean): CorrectScore => ({
     boutIndex,
     remove,
     add,
     winner,
     first: firstChanged ? first : null,
+    ending,
     reason,
     dryRun,
   });
   // Each preview is kept with the draft it was made for, so a stale one never shows.
-  const draftKey = JSON.stringify([boutIndex, remove, add, winner, firstChanged ? first : null]);
+  const draftKey = JSON.stringify([
+    boutIndex,
+    remove,
+    add,
+    winner,
+    firstChanged ? first : null,
+    ending,
+  ]);
   const runCheck = check.run;
   useEffect(() => {
     if (!changed) return;
@@ -74,11 +84,31 @@ export function ScoreCorrectionEditor({
       const data = await api<ScoreCorrectionPreviewDto>(
         'POST',
         `/api/matches/${match.id}/score-correction`,
-        { boutIndex, remove, add, winner, first: firstChanged ? first : null, dryRun: true },
+        {
+          boutIndex,
+          remove,
+          add,
+          winner,
+          first: firstChanged ? first : null,
+          ending,
+          dryRun: true,
+        },
       );
       setChecked({ key: draftKey, data });
     });
-  }, [match.id, boutIndex, remove, add, winner, first, firstChanged, changed, draftKey, runCheck]);
+  }, [
+    match.id,
+    boutIndex,
+    remove,
+    add,
+    winner,
+    first,
+    firstChanged,
+    ending,
+    changed,
+    draftKey,
+    runCheck,
+  ]);
   const preview = changed && checked?.key === draftKey ? checked.data : null;
 
   const name = (side: Side) => match[side]?.name ?? sideName(side);
@@ -94,6 +124,7 @@ export function ScoreCorrectionEditor({
     setAdd([]);
     setWinner(null);
     setFirst(null);
+    setEnding(null);
   };
   const toggle = (seq: number) => {
     if (first && 'seq' in first && first.seq === seq) setFirst(null);
@@ -130,6 +161,27 @@ export function ScoreCorrectionEditor({
   ];
 
   const team = match.format === 'team';
+  /** Ways the bout can be said to have ended; none for a fusensho or a result set by hand. */
+  const endings: { key: NonNullable<CorrectScore['ending']>; label: string }[] =
+    !bout || (team ? bout.result?.reason === 'Fusensho' : match.resultType === 'admin')
+      ? []
+      : [
+          { key: { type: 'score' }, label: 'As scored' },
+          { key: { type: 'encho' }, label: 'Encho' },
+          ...(['red', 'white'] as const).map((s) => ({
+            key: { type: 'decision' as const, winner: s },
+            label: `Hantei: ${name(s)}`,
+          })),
+          ...(team && bout.label !== 'Daihyosen'
+            ? [{ key: { type: 'hikiwake' as const }, label: 'Hikiwake' }]
+            : []),
+        ];
+  /** How the bout ended now, as recorded. */
+  const endedNow = team
+    ? resultText(bout?.result ?? null)
+    : match.winnerSide && match.resultType
+      ? `${name(match.winnerSide)} wins (${RESULT_LABELS[match.resultType]})`
+      : 'no result';
   const canSave =
     changed &&
     !!reason.trim() &&
@@ -245,7 +297,7 @@ export function ScoreCorrectionEditor({
 
   return (
     <section className="flex flex-col gap-3 rounded-xl border border-neutral-800 p-3">
-      <h3 className="font-semibold">Correct the score</h3>
+      <h3 className="font-semibold">Correct the score or how it ended</h3>
       <p className="text-sm text-neutral-400">
         Take off a point or hansoku entered by mistake (✕), or add one that was missed. The{' '}
         {team ? 'bout and team results are' : 'result is'} worked out again from the corrected
@@ -306,6 +358,31 @@ export function ScoreCorrectionEditor({
             </div>
           )}
         </>
+      )}
+      {endings.length > 0 && (
+        <div className="flex flex-col gap-1.5">
+          <span className="text-sm text-neutral-400">
+            Ended by{team ? ` (${bout?.label})` : ''}: now {endedNow}. Change it only if it was
+            recorded wrong. As scored works it out from the points: a win on points, a lead at time,
+            or encho if the bout went to encho.
+          </span>
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Ended by">
+            {endings.map((o) => {
+              const on = JSON.stringify(o.key) === JSON.stringify(ending);
+              return (
+                <Button
+                  key={JSON.stringify(o.key)}
+                  size="sm"
+                  tone={on ? 'primary' : 'secondary'}
+                  aria-pressed={on}
+                  onClick={() => setEnding(on ? null : o.key)}
+                >
+                  {o.label}
+                </Button>
+              );
+            })}
+          </div>
+        </div>
       )}
       <ErrorText error={check.error} />
       {preview && (

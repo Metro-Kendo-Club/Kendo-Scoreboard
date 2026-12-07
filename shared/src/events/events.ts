@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { rulesConfigSchema } from '../domain/rules.js';
 import { shimpanIdsSchema } from '../domain/shimpan.js';
 import {
+  BOUT_ENDINGS,
   DECLARABLE_RESULT_TYPES,
   MATCH_FORMATS,
   RESULT_TYPES,
@@ -133,6 +134,8 @@ export const eventPayloadSchemas = {
       note: z.string().max(500),
       /** Seq of the point that counts as the bout's first (circled), when corrected. */
       first: z.number().int().positive().optional(),
+      /** How the admin said the bout ended, when they corrected it. */
+      ending: z.enum(BOUT_ENDINGS).optional(),
     }),
   ]),
 } as const;
