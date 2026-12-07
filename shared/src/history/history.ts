@@ -281,6 +281,10 @@ function describeOne(
         const was = before.shushin !== null || before.fukushin.some((x) => x !== null);
         return `${by === 'admin' ? 'Admin' : 'Operator'} noted the shimpan: ${formatShimpan(after, name)}${was ? ` (was ${formatShimpan(before, name)})` : ''}${note ? ` (${note})` : ''}`;
       }
+      if (e.payload.kind === 'label_changed') {
+        const { before, after, note } = e.payload;
+        return `Admin ${after === null ? 'cleared the stage' : `set the stage to ${after}`}${before !== null ? ` (was ${before})` : ''}${note ? ` (${note})` : ''}`;
+      }
       if (e.payload.kind === 'lineup_changed') {
         const { before, after } = e.payload;
         const labels = teamPositions(after.red.length === 3 ? 3 : 5);
@@ -542,6 +546,7 @@ export function matchChanges(events: readonly MatchEvent[], ctx: ChangesContext)
     const p = e.payload;
     if (p.kind === 'players_changed') note('admin', 'Players changed', p.note);
     if (p.kind === 'lineup_changed') note('admin', 'Lineup changed', p.note);
+    if (p.kind === 'label_changed') note('admin', 'Stage changed', p.note);
     const replacedSomeone = (x: { before: ShimpanIds; after: ShimpanIds }) =>
       [x.before.shushin, ...x.before.fukushin].some(
         (id, i) => id !== null && id !== [x.after.shushin, ...x.after.fukushin][i],

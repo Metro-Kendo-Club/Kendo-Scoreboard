@@ -305,6 +305,14 @@ export const setShimpanSchema = shimpanIdsSchema.extend({
 });
 export type SetShimpan = z.input<typeof setShimpanSchema>;
 
+/** A match's stage label, e.g. "Semifinal A"; empty clears it. */
+export const setLabelSchema = z.object({
+  label: optionalText(50),
+  /** Kept in the match history with the change. */
+  note: z.string().trim().max(500).default(''),
+});
+export type SetLabel = z.input<typeof setLabelSchema>;
+
 export const setRecordedBySchema = z.object({
   /** Who kept the score sheet; empty clears it. */
   name: z.string().trim().max(100),
@@ -382,6 +390,8 @@ export interface AdminMatchDto extends MatchSummary {
   /** Team matches: who fights each position. */
   lineup: Lineup | null;
   shimpan: Shimpan | null;
+  /** The stage label an admin gave the match, e.g. "Semifinal A"; null when none. */
+  label: string | null;
   /** Who kept the score sheet, as an admin noted it; null when nobody is noted. */
   recordedBy: string | null;
   /** Encho settings for this match when they differ from the division's. */

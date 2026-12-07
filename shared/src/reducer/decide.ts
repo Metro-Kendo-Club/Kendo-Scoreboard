@@ -61,6 +61,8 @@ export type MatchCommand =
   /** Log a change of a team match's lineup; the match row itself is updated by the server. */
   | { type: 'adminSetLineup'; before: LineupIds; after: LineupIds; note: string }
   /** Log a change of the match's shimpan; the match row itself is updated by the server. */
+  /** Log a change of the match's stage label; the match row itself is updated by the server. */
+  | { type: 'adminSetLabel'; before: string | null; after: string | null; note: string }
   | {
       type: 'setShimpan';
       before: ShimpanIds;
@@ -146,6 +148,17 @@ export function decide(state: MatchState, cmd: MatchCommand, now: number): Decid
 
   if (cmd.type === 'adminSetResult') {
     batch.add('admin_edit', { kind: 'set_result', outcome: cmd.outcome, note: cmd.note });
+    return batch.result();
+  }
+
+  if (cmd.type === 'adminSetLabel') {
+    // Allowed whatever the match's status, like the shimpan: it never touches the score.
+    batch.add('admin_edit', {
+      kind: 'label_changed',
+      before: cmd.before,
+      after: cmd.after,
+      note: cmd.note,
+    });
     return batch.result();
   }
 

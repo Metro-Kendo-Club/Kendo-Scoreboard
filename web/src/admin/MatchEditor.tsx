@@ -46,6 +46,7 @@ export function MatchEditor({ match, onClose }: { match: AdminMatchDto; onClose:
       {waiting && match.format !== 'team' && match.divisionId !== null && (
         <PlayersEditor match={match} divisionId={match.divisionId} onDone={onClose} />
       )}
+      <StageEditor match={match} onDone={onClose} />
       <ShimpanEditor match={match} onDone={onClose} />
       <RecordedByEditor match={match} onDone={onClose} />
       {match.status === 'completed' && match.started && match.resultType !== 'bye' && (
@@ -109,6 +110,49 @@ function ShimpanEditor({ match, onDone }: { match: AdminMatchDto; onDone: () => 
           }}
         >
           Save shimpan
+        </Button>
+      </div>
+    </section>
+  );
+}
+
+/** The stage label, e.g. "Semifinal A": changeable at any time, even after the match. */
+function StageEditor({ match, onDone }: { match: AdminMatchDto; onDone: () => void }) {
+  const [label, setLabel] = useState(match.label ?? '');
+  const [note, setNote] = useState('');
+  const save = useAction();
+  return (
+    <section className="flex flex-col gap-3 rounded-xl border border-neutral-800 p-3">
+      <h3 className="font-semibold">Stage</h3>
+      <p className="text-sm text-neutral-400">
+        Shown on the screens and reports. Can be changed at any time, even after the match; each
+        change is kept in the match history.
+      </p>
+      <Field label="Stage" hint="e.g. Semifinal A or Final; leave empty for none">
+        <input
+          className={inputClass}
+          value={label}
+          maxLength={50}
+          placeholder={match.label === null ? (match.roundLabel ?? '') : ''}
+          onChange={(e) => setLabel(e.target.value)}
+        />
+      </Field>
+      <Field label="Note (optional, kept in the match history)">
+        <input className={inputClass} value={note} onChange={(e) => setNote(e.target.value)} />
+      </Field>
+      <ErrorText error={save.error} />
+      <div>
+        <Button
+          tone="primary"
+          disabled={save.pending || label.trim() === (match.label ?? '')}
+          onClick={async () => {
+            const ok = await save.run(() =>
+              api('PUT', `/api/matches/${match.id}/label`, { label, note }),
+            );
+            if (ok) onDone();
+          }}
+        >
+          Save stage
         </Button>
       </div>
     </section>

@@ -211,6 +211,7 @@ export function selectMatches(db: Executor, where: SQL | undefined): AdminMatchD
       format: r.format,
       lineup: lineups[i] ?? null,
       shimpan: resolveShimpan(shimpanIds[i] ?? null, person),
+      label: r.label,
       recordedBy: r.recordedBy,
       encho: override?.success ? override.data : null,
       id: r.id,

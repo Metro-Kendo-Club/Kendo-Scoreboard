@@ -199,6 +199,20 @@ export class MatchService {
     );
   }
 
+  /** Admin: change a match's stage label in any status, even after it ended. Logged. */
+  adminSetLabel(matchId: number, after: string | null, note: string): Ack {
+    const m = this.db.select().from(matches).where(eq(matches.id, matchId)).get();
+    if (!m) return err('MATCH_NOT_FOUND', 'Match not found');
+    if (m.label === after) return OK;
+    return this.apply(
+      matchId,
+      m.courtId,
+      { type: 'adminSetLabel', before: m.label, after, note },
+      null,
+      (tx) => void tx.update(matches).set({ label: after }).where(eq(matches.id, matchId)).run(),
+    );
+  }
+
   /** Run an operator command against the match currently loaded on the court. */
   execute(courtId: number, cmd: OperatorCommand): Ack {
     const court = this.db.select().from(courts).where(eq(courts.id, courtId)).get();
