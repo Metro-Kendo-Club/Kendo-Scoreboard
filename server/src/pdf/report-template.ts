@@ -3,7 +3,6 @@ import {
   courtLetter,
   formatClock,
   formatTeamSide,
-  formatTeamTally,
   scoreMarks,
   type BracketDto,
   type CompetitorInfo,
@@ -15,7 +14,6 @@ import {
   type Shimpan,
   type ShimpanPerson,
   type Side,
-  type TeamMatchSummary,
 } from '@kendo/shared';
 import { SHEET_CSS } from './sheet-style.js';
 
@@ -111,11 +109,7 @@ function entrantHtml(c: CompetitorInfo | null, bye: boolean): string {
  * The bracket as a draw sheet: entrants listed down the left, joined by lines round by
  * round. The lines of whoever goes through are red; the rest stay gray.
  */
-function bracketHtml(
-  bracket: BracketDto,
-  byId: Map<number, MatchHistoryDto>,
-  width: number,
-): string {
+function bracketHtml(bracket: BracketDto, width: number): string {
   const first = bracket.rounds[0]?.matches ?? [];
   if (first.length === 0) return '';
   const rounds = bracket.rounds.length;
@@ -164,14 +158,8 @@ function bracketHtml(
       vl(xm, yc, yw, won('white'));
       hl(xm, x0 + W, yc, done);
       if (m.resultType !== 'bye') {
-        const full = byId.get(m.id);
         const label = m.matchNumber !== null ? `#${m.matchNumber}` : '';
         out.push(`<div class="lbl" style="left:${xm + 1}mm;top:${yc - 3.4}mm">${label}</div>`);
-        if (full && full.status === 'completed') {
-          out.push(
-            `<div class="lbl score" style="left:${xm + 1}mm;top:${yc + 0.5}mm">${matchScoreHtml(full)}</div>`,
-          );
-        }
       }
       centers[k] = yc;
       if (ri === rounds - 1 && k === 0) lastCenter = yc;
@@ -218,16 +206,6 @@ export function scoreHtml(score: ScoreSummary | null): string {
   return `${side('red')}<span class="sep">–</span>${side('white')}${
     score.encho ? ' <span class="encho">(encho)</span>' : ''
   }`;
-}
-
-/** Team tally as text: "3–1 wins · 5–2 ippon". */
-function tallyHtml(t: TeamMatchSummary): string {
-  return esc(formatTeamTally(t));
-}
-
-/** A match's score: the point marks, or for a team match its bout wins and ippon. */
-function matchScoreHtml(m: MatchHistoryDto): string {
-  return m.team ? tallyHtml(m.team) : scoreHtml(m.score);
 }
 
 const member = (p: { name: string; rank: string | null } | null) =>
@@ -469,7 +447,6 @@ function standingsHtml(s: Standings): string {
 /** Self-contained printable HTML for one division: standings, bracket, and all results. */
 export function renderDivisionReport(r: DivisionReport): string {
   const size = pageSize(r.bracket);
-  const byId = new Map(r.matches.map((m) => [m.id, m]));
   const standings = r.bracket ? bracketStandings(r.bracket, r.matches) : null;
   const generated = r.generatedAt.toLocaleString('en-GB', {
     day: 'numeric',
@@ -509,8 +486,6 @@ export function renderDivisionReport(r: DivisionReport): string {
   .ln.v { width: 0; border-left-width: .35mm; }
   .ln.on { border-color: #c8102e; z-index: 1; }
   .lbl { position: absolute; font-size: 6.5pt; color: #555; white-space: nowrap; line-height: 1.2; }
-  .lbl.score { color: #222; }
-  .lbl .pt { width: 1.35em; height: 1.35em; }
   .champ { position: absolute; border: .35mm solid #999; border-radius: 1mm; padding: .8mm 2mm; background: #fff; }
   .champ.on { border-color: #c8102e; }
   .champ .k { font-size: 6.5pt; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: #c8102e; }
@@ -569,7 +544,7 @@ ${SHEET_CSS}
     <div class="meta-line">${r.shimpanCho ? `Shimpan-cho: ${esc(r.shimpanCho.name)}<br>` : ''}${esc(rulesLine(r.rules))}<br>Generated ${esc(generated)}</div>
   </header>
   ${standings ? standingsHtml(standings) : ''}
-  ${r.bracket ? bracketHtml(r.bracket, byId, size.width - 20) : ''}
+  ${r.bracket ? bracketHtml(r.bracket, size.width - 20) : ''}
   <section class="${r.bracket ? 'results-page' : ''}">
     <h2>Results</h2>
     ${resultsTable(r.matches)}

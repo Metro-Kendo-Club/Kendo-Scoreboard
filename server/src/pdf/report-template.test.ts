@@ -148,8 +148,12 @@ describe('renderDivisionReport', () => {
     expect(html).toContain('class="bracket"');
     expect(html).toContain('>Semi-final<');
     expect(html).toContain('>Final<');
+    // Scores are for the results table and score sheets; the bracket shows match numbers only.
+    const bracket = html.slice(html.indexOf('class="bracket"'), html.indexOf('</section>'));
+    expect(bracket).toContain('>#1<');
+    expect(bracket).not.toContain('class="pt');
     expect(html).toContain(
-      '<span class="pt">M</span><span class="pt">M</span><span class="sep">–</span><span class="pt">·</span>',
+      '<td class="score"><span class="pt">M</span><span class="pt">M</span></td>',
     );
     expect(html).toContain('Not played');
   });
