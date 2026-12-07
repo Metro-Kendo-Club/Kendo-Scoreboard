@@ -21,6 +21,8 @@ export class TeamService {
   constructor(
     private readonly db: Db,
     private readonly onChanged: () => void,
+    /** A team's sheet was replaced; `before` is its old sheet, one player id per position. */
+    private readonly onSheetChanged: (teamId: number, before: (number | null)[]) => void,
   ) {}
 
   listTeams(tournamentId?: number): TeamDto[] {
@@ -96,6 +98,7 @@ export class TeamService {
       throw new HttpError(400, 'VALIDATION', 'No teams found in the pasted text');
     }
     const result: TeamRosterResultDto = { teamsCreated: 0, teamsUpdated: 0, playersCreated: 0 };
+    const replaced = new Map<number, (number | null)[]>();
     this.db.transaction((tx) => {
       const existing = this.teamIdsByName(tx, division.id);
       for (const t of parsed.teams) {
@@ -108,6 +111,7 @@ export class TeamService {
             .get().id;
           result.teamsCreated++;
         } else {
+          replaced.set(teamId, sheetOf(tx, teamId, teamSizeOf(division)));
           tx.delete(teamMembers).where(eq(teamMembers.teamId, teamId)).run();
           result.teamsUpdated++;
         }
@@ -123,6 +127,7 @@ export class TeamService {
         }
       }
     });
+    for (const [teamId, before] of replaced) this.onSheetChanged(teamId, before);
     this.onChanged();
     return result;
   }
@@ -150,6 +155,7 @@ export class TeamService {
       const team = this.db.select().from(teams).where(eq(teams.id, input.teamId)).get();
       if (!team || team.divisionId !== division.id) throw notFound('Team');
     }
+    let before: (number | null)[] | undefined;
     const teamId = this.db.transaction((tx) => {
       let id = input.teamId;
       if (id === undefined) {
@@ -160,6 +166,7 @@ export class TeamService {
           .get().id;
       } else {
         tx.update(teams).set({ name: input.name }).where(eq(teams.id, id)).run();
+        before = sheetOf(tx, id, size);
         tx.delete(teamMembers).where(eq(teamMembers.teamId, id)).run();
       }
       for (const [position, playerId] of input.playerIds.entries()) {
@@ -168,6 +175,7 @@ export class TeamService {
       }
       return id;
     });
+    if (before) this.onSheetChanged(teamId, before);
     this.onChanged();
     const saved = this.listTeams(division.tournamentId).find((t) => t.id === teamId);
     if (!saved) throw notFound('Team');
@@ -218,6 +226,19 @@ export class TeamService {
     if (id === null) throw new HttpError(409, 'NO_TOURNAMENT', 'Create a tournament first');
     return id;
   }
+}
+
+/** A team's sheet: the player id at each position, null where it is empty. */
+export function sheetOf(db: Executor, teamId: number, size: number): (number | null)[] {
+  const members = db
+    .select({ position: teamMembers.position, playerId: teamMembers.playerId })
+    .from(teamMembers)
+    .where(eq(teamMembers.teamId, teamId))
+    .all();
+  return Array.from(
+    { length: size },
+    (_, i) => members.find((m) => m.position === i)?.playerId ?? null,
+  );
 }
 
 /**

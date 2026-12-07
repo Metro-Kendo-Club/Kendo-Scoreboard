@@ -1024,5 +1024,47 @@ describe('team divisions', () => {
         /^Admin changed the lineup: (Red|White) \(\w+\) senpo, chuken, taisho \(Team asked to reverse its order\)$/,
       ),
     ]);
+
+    // A new team sheet reaches every match not yet on a court, except a lineup set for
+    // that match after the team's first one. Played and returned matches keep theirs.
+    const names = async (id: number) => {
+      const m = (await ok<AdminMatchDto[]>('GET', '/api/matches')).find((x) => x.id === id)!;
+      return [m.red!.teamId, m.white!.teamId].map(
+        (teamId, i) =>
+          `${teams.find((x) => x.id === teamId)!.name}:` +
+          m.lineup![i === 0 ? 'red' : 'white'].map((p) => p?.name ?? '-').join(','),
+      );
+    };
+    const paste = (middle: string[]) =>
+      ok('POST', '/api/teams/roster/commit', {
+        divisionId: div.id,
+        text: [
+          `North\tAna\t${middle[0]}\tCai`,
+          `East\tDan\t${middle[1]}\tFin`,
+          `West\tGil\t${middle[2]}\tIvy`,
+        ].join('\n'),
+      });
+    const firstBefore = await names(first.id);
+    const nextBefore = await names(next.id);
+    await paste(['Kim', 'Lou', 'Max']);
+    const sheet = { North: 'Ana,Kim,Cai', East: 'Dan,Lou,Fin', West: 'Gil,Max,Ivy' };
+    const onSheet = (line: string) => Object.entries(sheet).some(([t, l]) => line === `${t}:${l}`);
+    expect(await names(first.id)).toEqual(firstBefore);
+    const nextNow = await names(next.id);
+    const movedAt = moved === 'red' ? 0 : 1;
+    expect(nextNow[movedAt]).toBe(nextBefore[movedAt]);
+    expect(onSheet(nextNow[1 - movedAt]!)).toBe(true);
+    expect((await names(pool[2]!.id)).every(onSheet)).toBe(true);
+    const nextLog = await ok<MatchLogDto>('GET', `/api/matches/${next.id}/log`);
+    expect(nextLog.events.at(-1)?.text).toMatch(/\(Team sheet changed\)$/);
+
+    expect(
+      await op.emitWithAck('match:load', { matchId: pool[2]!.id, clientCmdId: 'load-pool-0002' }),
+    ).toMatchObject({ ok: true });
+    await ok('POST', `/api/matches/${pool[2]!.id}/return-to-queue`, { reason: 'Wrong match' });
+    const returned = await names(pool[2]!.id);
+    await paste(['Ned', 'Oli', 'Pia']);
+    expect(await names(pool[2]!.id)).toEqual(returned);
+    expect((await names(next.id))[1 - movedAt]).toMatch(/:\w+,(Ned|Oli|Pia),\w+$/);
   });
 });

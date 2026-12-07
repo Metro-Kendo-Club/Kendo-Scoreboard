@@ -1,6 +1,7 @@
 import {
   DEFAULT_RULES,
   NO_SHIMPAN,
+  SIDES,
   activeBout,
   boutScoreSummary,
   matchOutcome,
@@ -42,6 +43,7 @@ import {
 import { matchState, selectMatches } from './court-queries.js';
 import { advanceWinner, hasStarted, sideOf } from './advance.js';
 import { normalizeQueue } from './queue.js';
+import { sheetOf } from './team-service.js';
 
 export interface MatchServiceOptions {
   /** Called after any change to a court, so it can be broadcast. */
@@ -470,6 +472,53 @@ export class MatchService {
           .where(eq(matches.id, matchId))
           .run(),
     );
+  }
+
+  /**
+   * A team's sheet changed from `before`: its matches that have never been on a court take
+   * the new sheet, logged as lineup changes. Before the team's first finished match every
+   * such match does (it fights as on its sheet); after it, only sides still fielding the
+   * old sheet, so a lineup set for one match, or carried from the last one, is kept.
+   */
+  followTeamSheet(teamId: number, before: (number | null)[]): void {
+    const locked = !this.hasFinishedMatch(teamId);
+    const waiting = this.db
+      .select()
+      .from(matches)
+      .where(
+        and(
+          eq(matches.format, 'team'),
+          inArray(matches.status, ['scheduled', 'on_deck']),
+          or(eq(matches.redTeamId, teamId), eq(matches.whiteTeamId, teamId)),
+        ),
+      )
+      .all();
+    for (const m of waiting) {
+      if (!m.lineupJson) continue;
+      if (loadMatchEvents(this.db, m.id).some((e) => e.type === 'match_loaded')) continue;
+      const sheet = sheetOf(this.db, teamId, this.teamSizeFor(m.divisionId));
+      const same = (a: (number | null)[], b: (number | null)[]) =>
+        sheet.every((_, i) => (a[i] ?? null) === (b[i] ?? null));
+      const was = JSON.parse(m.lineupJson) as LineupIds;
+      const after = { red: was.red, white: was.white };
+      for (const side of SIDES) {
+        if (sideOf(m, side) !== teamId) continue;
+        if (locked || same(was[side], before)) after[side] = sheet;
+      }
+      if (same(after.red, was.red) && same(after.white, was.white)) continue;
+      this.apply(
+        m.id,
+        m.courtId,
+        { type: 'adminSetLineup', before: was, after, note: 'Team sheet changed' },
+        null,
+        (tx) =>
+          void tx
+            .update(matches)
+            .set({ lineupJson: JSON.stringify(after) })
+            .where(eq(matches.id, m.id))
+            .run(),
+      );
+    }
   }
 
   /** Whether a team has finished at least one match (any result, a hikiwake included). */
