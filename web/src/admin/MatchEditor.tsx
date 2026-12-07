@@ -47,6 +47,7 @@ export function MatchEditor({ match, onClose }: { match: AdminMatchDto; onClose:
         <PlayersEditor match={match} divisionId={match.divisionId} onDone={onClose} />
       )}
       <ShimpanEditor match={match} onDone={onClose} />
+      <RecordedByEditor match={match} onDone={onClose} />
       {match.status === 'completed' && match.started && match.resultType !== 'bye' && (
         <ScoreCorrectionEditor match={match} onDone={onClose} />
       )}
@@ -108,6 +109,41 @@ function ShimpanEditor({ match, onDone }: { match: AdminMatchDto; onDone: () => 
           }}
         >
           Save shimpan
+        </Button>
+      </div>
+    </section>
+  );
+}
+
+/** Who kept the score sheet: printed on the division report, blank until noted. */
+function RecordedByEditor({ match, onDone }: { match: AdminMatchDto; onDone: () => void }) {
+  const [name, setName] = useState(match.recordedBy ?? '');
+  const save = useAction();
+  return (
+    <section className="flex flex-col gap-3 rounded-xl border border-neutral-800 p-3">
+      <h3 className="font-semibold">Recorded by</h3>
+      <Field label="Score keeper (shown on the division report)">
+        <input
+          className={inputClass}
+          value={name}
+          maxLength={100}
+          placeholder="e.g. Maria Santos"
+          onChange={(e) => setName(e.target.value)}
+        />
+      </Field>
+      <ErrorText error={save.error} />
+      <div>
+        <Button
+          tone="primary"
+          disabled={save.pending || name.trim() === (match.recordedBy ?? '')}
+          onClick={async () => {
+            const ok = await save.run(() =>
+              api('PUT', `/api/matches/${match.id}/recorded-by`, { name }),
+            );
+            if (ok) onDone();
+          }}
+        >
+          Save
         </Button>
       </div>
     </section>

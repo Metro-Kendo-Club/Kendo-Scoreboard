@@ -30,6 +30,7 @@ function match(
     format: 'individual',
     lineup: null,
     shimpan: null,
+    recordedBy: null,
     encho: null,
     slot,
     started: winnerSide !== null,
@@ -147,10 +148,48 @@ describe('renderDivisionReport', () => {
     expect(html).toContain('class="bracket"');
     expect(html).toContain('>Semi-final<');
     expect(html).toContain('>Final<');
+    // Scores are for the results table and score sheets; the bracket shows match numbers only.
+    const bracket = html.slice(html.indexOf('class="bracket"'), html.indexOf('</section>'));
+    expect(bracket).toContain('>#1<');
+    expect(bracket).not.toContain('class="pt');
     expect(html).toContain(
-      '<span class="pt">M</span><span class="pt">M</span><span class="sep">–</span><span class="pt">·</span>',
+      '<td class="score"><span class="pt">M</span><span class="pt">M</span></td>',
     );
     expect(html).toContain('Not played');
+  });
+
+  it('orders the results like the sheet: white, its score, winner, red score, red', () => {
+    const out = renderDivisionReport({
+      tournamentName: 'Cup',
+      divisionName: 'Open',
+      rules: DEFAULT_RULES,
+      bracket: null,
+      matches: [
+        {
+          ...match(1, 1, 0, 'Ana', 'Ben', 'white'),
+          score: {
+            red: ['K'],
+            white: ['M', 'D'],
+            hansoku: { red: 0, white: 1 },
+            encho: false,
+            firstSide: 'white',
+          },
+        },
+      ],
+      generatedAt: new Date(0),
+    });
+    const head = out.slice(out.indexOf('<table class="results">'), out.indexOf('</thead>'));
+    expect(
+      head
+        .replace(/\s+/g, '')
+        .replace(/<[^>]+>/g, '|')
+        .replace(/\|+/g, '|'),
+    ).toBe('|No.|Round|White|Score|Winner|Score|Red|Result|');
+    // White is left of the winner: its first point next to the winner, ▲ on the outside.
+    expect(out).toContain(
+      '<td class="score white"><span class="hansoku">▲</span> <span class="pt">D</span><span class="pt first">M</span></td>',
+    );
+    expect(out).toContain('<td class="score"><span class="pt">K</span></td>');
   });
 
   it('puts the shushin and fukushin in their own labelled columns', () => {
@@ -172,7 +211,31 @@ describe('renderDivisionReport', () => {
       '<td class="shimpan">Tanaka</td><td class="shimpan">Cruz, <span class="muted">—</span></td>',
     );
     expect(out).toContain('<td></td><td></td>'); // match 2: nobody noted
-    expect(html).not.toContain('Shushin'); // no columns when no match has shimpan
+    expect(html).not.toContain('<th>Shushin</th>'); // no columns when no match has shimpan
+  });
+});
+
+describe('the report bracket', () => {
+  it('keeps the line into the next round red for whoever went through, even if they lose it', () => {
+    // Ana wins her semi-final, then loses the final to Dina.
+    const ms = [
+      match(1, 1, 0, 'Ana', 'Ben', 'red'),
+      match(2, 1, 1, 'Carl', 'Dina', 'white'),
+      match(3, 2, 0, 'Ana', 'Dina', 'white'),
+    ];
+    const html = renderDivisionReport({
+      tournamentName: 'Cup',
+      divisionName: 'Open',
+      rules: DEFAULT_RULES,
+      bracket: bracketOf(ms),
+      matches: ms,
+      generatedAt: new Date(0),
+    });
+    const red = (kind: 'h' | 'v') => html.match(new RegExp(`class="ln ${kind} on"`, 'g'))?.length;
+    // Semis: the winners' stubs and lines out (4); final: both lines in and Dina's line out (3).
+    expect(red('h')).toBe(7);
+    // Only the winner's half of each join: Ana and Dina in the semis, Dina in the final.
+    expect(red('v')).toBe(3);
   });
 });
 
@@ -272,11 +335,12 @@ describe('team matches in the report', () => {
   });
 
   it('shows bout wins and ippon instead of one bout score', () => {
-    expect(html).toContain('<td class="score">1–0 wins · 2–1 ippon</td>');
+    expect(html).toContain('<td class="score white">0 wins · 1 ippon</td>');
+    expect(html).toContain('<td class="score">1 win · 2 ippon</td>');
   });
 
   it('lists every position with both players and their points', () => {
-    expect(html).toContain('Bout by bout');
+    expect(html).toContain('Score sheets');
     expect(html).toContain('>Senpo<');
     expect(html).toContain('Ana Reyes <span class="dojo">1st Dan</span>');
     expect(html).toContain('Ben Cruz');
@@ -286,7 +350,44 @@ describe('team matches in the report', () => {
     expect(html).toContain('<td class="player red won">Ana Reyes');
     expect(html).toContain('>Chuken<');
     expect(html).toContain('>×<');
-    expect(html).toContain('<span class="hansoku">▲</span>');
+    expect(html).toContain('<td class="fouls red">▲</td>');
+  });
+
+  it('strikes through what a later change replaced and says who changed it and why', () => {
+    const changed = renderDivisionReport({
+      tournamentName: 'Cup',
+      divisionName: 'Teams',
+      rules: DEFAULT_RULES,
+      bracket: null,
+      matches: [
+        {
+          ...teamMatch,
+          changes: {
+            bouts: [
+              {
+                score: { red: ['M'], white: ['D'], hansoku: { red: 0, white: 1 }, encho: false },
+                endMark: '✓',
+              },
+              null,
+            ],
+            outcome: { winner: 'white', resultType: 'team', reason: null },
+            replaced: { red: [null, 'Old Lim'], white: [] },
+            shimpan: { shushin: null, fukushin: [null, null] },
+            notes: [{ by: 'admin', what: 'Score corrected (Senpo)', reasons: ['Wrong bout'] }],
+          },
+        },
+      ],
+      generatedAt: new Date(0),
+    });
+    expect(changed).toContain('<s class="was">Old Lim</s> Carl Lim');
+    // Red's points before the fix, struck through, then the latest.
+    expect(changed).toContain('<s class="was"><span class="pt">M</span></s>');
+    expect(changed).toContain(
+      '<td class="fouls">\n<div class="was-line"><s class="was">▲</s></div></td>'.replace('\n', ''),
+    );
+    expect(changed).toContain('<s class="was">Metro B (Team result)</s> Metro A');
+    expect(changed).toContain('<b>Admin</b>: Score corrected (Senpo) — Wrong bout');
+    expect(changed).toContain('<span class="changed">· changed</span>');
   });
 });
 

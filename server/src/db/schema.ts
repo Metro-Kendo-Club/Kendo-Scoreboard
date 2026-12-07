@@ -187,6 +187,8 @@ export const matches = sqliteTable(
      * projected state, which a return to the queue clears. Changes are logged as events.
      */
     shimpanJson: text('shimpan_json'),
+    /** Who kept the score sheet for this match, as an admin noted it; shown on the report. */
+    recordedBy: text('recorded_by'),
     /** Encho settings that override the division's for this match, e.g. per stage. */
     rulesOverrideJson: text('rules_override_json'),
     /** Where the winner goes. */

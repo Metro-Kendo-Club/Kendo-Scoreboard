@@ -1,4 +1,4 @@
-import { formatShimpan } from '../domain/shimpan.js';
+import { formatShimpan, type ShimpanIds } from '../domain/shimpan.js';
 import {
   SIDES,
   courtLetter,
@@ -13,7 +13,7 @@ import type { MatchEvent } from '../events/events.js';
 import { POINT_SYMBOLS, RESULT_LABELS, formatClock } from '../realtime/labels.js';
 import type { AdminMatchDto } from '../api/admin.js';
 import type { CompetitorInfo } from '../realtime/protocol.js';
-import { undoneSeqs } from '../reducer/project.js';
+import { projectMatch, undoneSeqs } from '../reducer/project.js';
 import { activeBout, teamScore, type TeamTally } from '../reducer/selectors.js';
 import type { BoutState, MatchState } from '../reducer/state.js';
 import { endMark, fusenshoCircles } from '../realtime/view-model.js';
@@ -415,3 +415,152 @@ export const boutScoreSummary = (state: MatchState, boutIndex: number): ScoreSum
   const b = state.bouts[boutIndex];
   return b ? boutScore(b, state.rules.pointsToWin) : null;
 };
+
+/** One kind of change made after a match started, by whom, with the reasons given. */
+export interface MatchChangeNote {
+  by: 'admin' | 'operator';
+  /** e.g. "Score corrected (Senpo, Chuken)". */
+  what: string;
+  reasons: string[];
+}
+
+/** A bout as first recorded on court, where a later correction changed it. */
+export interface BoutBefore {
+  score: ScoreSummary;
+  endMark: string | null;
+}
+
+/**
+ * How the latest record of a match differs from what was recorded on court: what each
+ * changed thing was before, for the report to strike through, and a note per kind of
+ * change. Only changes made after the match was first loaded count.
+ */
+export interface MatchChanges {
+  /** Per bout; null where the bout's score and end are unchanged. */
+  bouts: (BoutBefore | null)[];
+  /** The match result before it was changed; null when unchanged. */
+  outcome: BoutResult | null;
+  /** Names that were replaced: individual matches at index 0, team matches per position. */
+  replaced: Record<Side, (string | null)[]>;
+  /** Shimpan who were replaced, per role. */
+  shimpan: { shushin: string | null; fukushin: [string | null, string | null] };
+  notes: MatchChangeNote[];
+}
+
+export interface ChangesContext {
+  /** A player's name by id (lineups and shimpan). */
+  personName: (playerId: number) => string | null;
+  /** A division entry's name by id (individual players). */
+  entryName: (entryId: number) => string | null;
+}
+
+const sameScore = (a: ScoreSummary, b: ScoreSummary) =>
+  JSON.stringify([a.red, a.white, a.hansoku, a.fusensho, a.encho]) ===
+  JSON.stringify([b.red, b.white, b.hansoku, b.fusensho, b.encho]);
+
+const sameResult = (a: BoutResult | null | undefined, b: BoutResult | null | undefined) =>
+  a?.winner === b?.winner && a?.resultType === b?.resultType;
+
+const outcomeOf = (s: MatchState): BoutResult | null => s.override ?? s.finalOutcome;
+
+/** The latest record of a match against what was recorded on court. */
+export function matchChanges(events: readonly MatchEvent[], ctx: ChangesContext): MatchChanges {
+  const loadedAt = events.find((e) => e.type === 'match_loaded')?.seq ?? Infinity;
+  const after = events.filter((e) => e.seq > loadedAt);
+  const isFix = (e: MatchEvent) =>
+    e.type === 'admin_edit' &&
+    (e.payload.kind === 'score_corrected' || e.payload.kind === 'set_result');
+  // Fixes and every mark they added (and the points those caused), in one ordered pass.
+  const fixSeqs = new Set<number>();
+  for (const e of events) {
+    if (isFix(e) || (e.causedBySeq !== null && fixSeqs.has(e.causedBySeq))) fixSeqs.add(e.seq);
+  }
+  const latest = projectMatch(events);
+  const recorded = projectMatch(events.filter((e) => !fixSeqs.has(e.seq)));
+
+  const bouts = latest.bouts.map((b, i): BoutBefore | null => {
+    const was = recorded.bouts[i];
+    const now = boutScoreSummary(latest, i);
+    const before = boutScoreSummary(recorded, i);
+    if (!was || !now || !before) return null;
+    if (sameScore(now, before) && sameResult(b.result, was.result)) return null;
+    return { score: before, endMark: was.result ? endMark(was.result) : null };
+  });
+  const outcome = sameResult(outcomeOf(latest), outcomeOf(recorded)) ? null : outcomeOf(recorded);
+
+  // Net change: the first "before" against the last "after" of each kind.
+  const edits = <K extends 'players_changed' | 'lineup_changed' | 'shimpan_changed'>(kind: K) =>
+    after.flatMap((e) =>
+      e.type === 'admin_edit' && e.payload.kind === kind
+        ? [e.payload as Extract<typeof e.payload, { kind: K }>]
+        : [],
+    );
+  const replaced: Record<Side, (string | null)[]> = { red: [], white: [] };
+  const players = edits('players_changed');
+  const lineups = edits('lineup_changed');
+  for (const side of SIDES) {
+    const p0 = players[0]?.before[side];
+    const p1 = players.at(-1)?.after[side];
+    if (p0 != null && p0 !== p1) replaced[side][0] = ctx.entryName(p0);
+    const l0 = lineups[0]?.before[side] ?? [];
+    const l1 = lineups.at(-1)?.after[side] ?? [];
+    l0.forEach((id, i) => {
+      if (id !== null && id !== l1[i]) replaced[side][i] = ctx.personName(id);
+    });
+  }
+  // Noting the shimpan for the first time is not a change; replacing someone is.
+  const shimpanEdits = edits('shimpan_changed');
+  const final = shimpanEdits.at(-1)?.after;
+  /** The last person replaced in a role who is not back in it by the end. */
+  const gone = (role: (ids: ShimpanIds) => number | null) => {
+    const ids = shimpanEdits.flatMap((p) => {
+      const was = role(p.before);
+      return was !== null && was !== role(p.after) ? [was] : [];
+    });
+    const last = ids.filter((id) => final && id !== role(final)).at(-1);
+    return last !== undefined ? ctx.personName(last) : null;
+  };
+  const shimpan = {
+    shushin: gone((x) => x.shushin),
+    fukushin: [gone((x) => x.fukushin[0]), gone((x) => x.fukushin[1])] as [
+      string | null,
+      string | null,
+    ],
+  };
+
+  const notes: MatchChangeNote[] = [];
+  const note = (by: MatchChangeNote['by'], what: string, reason: string) => {
+    const n = notes.find((x) => x.by === by && x.what === what);
+    const r = reason.trim();
+    if (!n) notes.push({ by, what, reasons: r ? [r] : [] });
+    else if (r && !n.reasons.includes(r)) n.reasons.push(r);
+  };
+  const corrected = new Set<number>();
+  for (const e of after) {
+    if (e.type === 'match_unloaded') note(e.payload.by, 'Returned to the queue', e.payload.note);
+    if (e.type !== 'admin_edit') continue;
+    const p = e.payload;
+    if (p.kind === 'players_changed') note('admin', 'Players changed', p.note);
+    if (p.kind === 'lineup_changed') note('admin', 'Lineup changed', p.note);
+    const replacedSomeone = (x: { before: ShimpanIds; after: ShimpanIds }) =>
+      [x.before.shushin, ...x.before.fukushin].some(
+        (id, i) => id !== null && id !== [x.after.shushin, ...x.after.fukushin][i],
+      );
+    if (p.kind === 'shimpan_changed' && replacedSomeone(p)) note(p.by, 'Shimpan changed', p.note);
+    if (p.kind === 'set_result') note('admin', 'Result set', p.note);
+    if (p.kind === 'score_corrected') {
+      corrected.add(e.boutIndex);
+      note('admin', 'Score corrected', p.note);
+    }
+  }
+  // Name the corrected bouts of a team match once every correction is in.
+  const team = teamSummary(latest);
+  const fix = notes.find((n) => n.what === 'Score corrected');
+  if (fix && team) {
+    fix.what += ` (${[...corrected]
+      .sort((a, b) => a - b)
+      .map((i) => team.bouts[i]?.label ?? `Bout ${i + 1}`)
+      .join(', ')})`;
+  }
+  return { bouts, outcome, replaced, shimpan, notes };
+}

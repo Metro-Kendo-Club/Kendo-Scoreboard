@@ -1,0 +1,1 @@
+ALTER TABLE `matches` ADD `recorded_by` text;

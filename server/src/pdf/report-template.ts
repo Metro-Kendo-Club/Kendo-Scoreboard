@@ -1,18 +1,24 @@
 import {
   RESULT_LABELS,
+  courtLetter,
   formatClock,
-  formatTeamTally,
+  formatTeamSide,
   scoreMarks,
   type BracketDto,
   type CompetitorInfo,
+  type BoutResult,
+  type MatchChanges,
   type MatchHistoryDto,
   type RulesConfig,
   type ScoreSummary,
   type Shimpan,
   type ShimpanPerson,
   type Side,
-  type TeamMatchSummary,
 } from '@kendo/shared';
+import { SHEET_CSS } from './sheet-style.js';
+
+/** A match in the report, with what changed after it started (absent when unknown). */
+export type ReportMatch = MatchHistoryDto & { changes?: MatchChanges | null };
 
 export interface DivisionReport {
   tournamentName: string;
@@ -22,7 +28,7 @@ export interface DivisionReport {
   rules: RulesConfig;
   bracket: BracketDto | null;
   /** Every real match in the division (bracket and stand-alone), no byes. */
-  matches: MatchHistoryDto[];
+  matches: ReportMatch[];
   generatedAt: Date;
 }
 
@@ -68,7 +74,7 @@ export const esc = (s: string | null | undefined) =>
 /** Page size in mm that fits the bracket: A4/A3 landscape, A3 portrait, or taller. */
 export function pageSize(bracket: BracketDto | null): { width: number; height: number } {
   const rows = bracket?.rounds[0]?.matches.length ?? 0;
-  const needed = 50 + rows * 13;
+  const needed = 45 + rows * 2 * ROW;
   if (needed <= 190) return { width: 297, height: 210 };
   if (needed <= 277) return { width: 420, height: 297 };
   if (needed <= 400) return { width: 297, height: 420 };
@@ -89,53 +95,112 @@ function name(c: CompetitorInfo | null, fallback: string): string {
   return `${esc(c.name)}${c.dojo ? ` <span class="dojo">${esc(c.dojo)}</span>` : ''}`;
 }
 
-function bracketHtml(bracket: BracketDto, byId: Map<number, MatchHistoryDto>): string {
-  const rows = bracket.rounds[0]?.matches.length ?? 1;
-  const headers = bracket.rounds
-    .map(
-      (r, col) =>
-        `<div class="round" style="grid-column:${col + 1};grid-row:1">${esc(r.label)}</div>`,
-    )
-    .join('');
-  const cells = bracket.rounds
-    .flatMap((r, col) => {
-      const span = 2 ** col;
-      return r.matches.map((m) => {
-        const full = byId.get(m.id);
-        const bye = m.resultType === 'bye';
-        const line = (side: 'red' | 'white') => {
-          const won = m.status === 'completed' && m.winnerSide === side && !bye;
-          return `<div class="line ${side}${won ? ' won' : ''}">${name(m[side], bye ? 'bye' : 'TBD')}</div>`;
-        };
-        // Already-escaped HTML pieces: the match number and the score marks.
-        const meta = bye
-          ? 'bye'
-          : [m.matchNumber !== null ? `#${m.matchNumber}` : '', full ? matchScoreHtml(full) : '']
-              .filter(Boolean)
-              .join(' · ');
-        return `<div class="cell" style="grid-column:${col + 1};grid-row:${2 + (m.slot ?? 0) * span} / span ${span}">
-          <div class="match${bye ? ' bye' : ''}"><div class="meta">${meta}</div>${line('red')}${line('white')}</div>
-        </div>`;
-      });
-    })
-    .join('');
-  return `<section class="bracket" style="grid-template-columns:repeat(${bracket.rounds.length},1fr);grid-template-rows:auto repeat(${rows},1fr)">${headers}${cells}</section>`;
+/** Height of one entrant's row in the bracket, in mm. */
+const ROW = 7;
+const HEAD = 6;
+
+/** An entrant in the bracket's first column: the name, the club smaller below it. */
+function entrantHtml(c: CompetitorInfo | null, bye: boolean): string {
+  if (!c) return `<div class="nm muted">${bye ? 'bye' : 'TBD'}</div>`;
+  return `<div class="nm">${esc(c.name)}</div>${c.dojo ? `<div class="club">${esc(c.dojo)}</div>` : ''}`;
 }
 
 /**
- * One side's point marks and a ▲ per hansoku that side committed, growing outward from the
- * middle: red is on the left here, so its marks read right to left with the first point
- * next to the middle, and its ▲ go on the outside.
+ * The bracket as a draw sheet: entrants listed down the left, joined by lines round by
+ * round. The lines of whoever goes through are red; the rest stay gray.
  */
-function sideMarksHtml(score: ScoreSummary, side: Side): string {
+function bracketHtml(bracket: BracketDto, width: number): string {
+  const first = bracket.rounds[0]?.matches ?? [];
+  if (first.length === 0) return '';
+  const rounds = bracket.rounds.length;
+  const L = 58;
+  const WIN = 40;
+  const W = (width - L - WIN) / rounds;
+  const out: string[] = [];
+  const hl = (x1: number, x2: number, y: number, on: boolean) =>
+    out.push(
+      `<div class="ln h${on ? ' on' : ''}" style="left:${x1}mm;top:${y}mm;width:${x2 - x1}mm"></div>`,
+    );
+  const vl = (x: number, y1: number, y2: number, on: boolean) =>
+    out.push(
+      `<div class="ln v${on ? ' on' : ''}" style="left:${x}mm;top:${y1}mm;height:${y2 - y1}mm"></div>`,
+    );
+  const rowY = (row: number) => HEAD + (row + 0.5) * ROW;
+
+  first.forEach((m, i) => {
+    const k = m.slot ?? i;
+    const bye = m.resultType === 'bye';
+    (['red', 'white'] as const).forEach((side, j) => {
+      const row = 2 * k + j;
+      out.push(`<div class="entrant${row % 2 ? '' : ' alt'}" style="top:${HEAD + row * ROW}mm;width:${L}mm;height:${ROW}mm">
+        <span class="seat">${row + 1}</span><div class="who">${entrantHtml(m[side], bye)}</div></div>`);
+    });
+  });
+
+  let prev: (number | undefined)[] = [];
+  let advanced: boolean[] = [];
+  let lastCenter: number | null = null;
+  bracket.rounds.forEach((r, ri) => {
+    const x0 = L + ri * W;
+    const xm = x0 + W / 2;
+    out.push(`<div class="round" style="left:${xm}mm;width:${W / 2}mm">${esc(r.label)}</div>`);
+    const centers: (number | undefined)[] = [];
+    const decided: boolean[] = [];
+    r.matches.forEach((m, i) => {
+      const k = m.slot ?? i;
+      const yr = ri === 0 ? rowY(2 * k) : prev[2 * k];
+      const yw = ri === 0 ? rowY(2 * k + 1) : prev[2 * k + 1];
+      if (yr === undefined || yw === undefined) return;
+      const yc = (yr + yw) / 2;
+      const done = m.status === 'completed' && m.winnerSide !== null;
+      const won = (side: Side) => done && m.winnerSide === side;
+      // A line into a later round stays red all the way: whoever is on it went through the
+      // match before. Only the vertical join shows who goes through this one.
+      const into = (side: Side, j: number) =>
+        ri === 0 ? won(side) : (advanced[2 * k + j] ?? false);
+      hl(x0, xm, yr, into('red', 0));
+      hl(x0, xm, yw, into('white', 1));
+      vl(xm, yr, yc, won('red'));
+      vl(xm, yc, yw, won('white'));
+      hl(xm, x0 + W, yc, done);
+      if (m.resultType !== 'bye') {
+        const label = m.matchNumber !== null ? `#${m.matchNumber}` : '';
+        out.push(`<div class="lbl" style="left:${xm + 1}mm;top:${yc - 3.4}mm">${label}</div>`);
+      }
+      centers[k] = yc;
+      decided[k] = done;
+      if (ri === rounds - 1 && k === 0) lastCenter = yc;
+    });
+    prev = centers;
+    advanced = decided;
+  });
+
+  const final = bracket.rounds.at(-1)?.matches[0];
+  if (final && lastCenter !== null) {
+    const champ = final.status === 'completed' && final.winnerSide ? final[final.winnerSide] : null;
+    out.push(`<div class="champ${champ ? ' on' : ''}" style="left:${L + rounds * W + 1.5}mm;top:${lastCenter - 6}mm;width:${WIN - 2}mm">
+      <div class="k">Winner</div>${champ ? entrantHtml(champ, false) : '<div class="nm muted">—</div>'}</div>`);
+  }
+  return `<section class="bracket" style="height:${HEAD + first.length * 2 * ROW + 2}mm">${out.join('')}</section>`;
+}
+
+/**
+ * One side's point marks, growing outward from the middle: red is on the left, so its marks
+ * read right to left with the first point next to the middle.
+ */
+function pointsHtml(score: ScoreSummary, side: Side, left = side === 'red'): string {
   const marks = scoreMarks(score, side).map(
     (x) => `<span class="pt${x.first ? ' first' : ''}">${esc(x.symbol)}</span>`,
   );
+  return (left ? marks.reverse() : marks).join('');
+}
+
+/** A side's point marks with a ▲ per hansoku it committed on the outside. */
+function sideMarksHtml(score: ScoreSummary, side: Side, left = side === 'red'): string {
   const fouls = '▲'.repeat(score.hansoku[side]);
-  if (side === 'red') {
-    return (fouls ? `<span class="hansoku">${fouls}</span> ` : '') + marks.reverse().join('');
-  }
-  return marks.join('') + (fouls ? ` <span class="hansoku">${fouls}</span>` : '');
+  const marks = pointsHtml(score, side, left);
+  if (left) return (fouls ? `<span class="hansoku">${fouls}</span> ` : '') + marks;
+  return marks + (fouls ? ` <span class="hansoku">${fouls}</span>` : '');
 }
 
 /** Score marks as HTML: the match's first point circled, as on the scoreboard. */
@@ -151,70 +216,198 @@ export function scoreHtml(score: ScoreSummary | null): string {
   }`;
 }
 
-/** Team tally as text: "3–1 wins · 5–2 ippon". */
-function tallyHtml(t: TeamMatchSummary): string {
-  return esc(formatTeamTally(t));
-}
-
-/** A match's score: the point marks, or for a team match its bout wins and ippon. */
-function matchScoreHtml(m: MatchHistoryDto): string {
-  return m.team ? tallyHtml(m.team) : scoreHtml(m.score);
-}
-
 const member = (p: { name: string; rank: string | null } | null) =>
   p
     ? `${esc(p.name)}${p.rank ? ` <span class="dojo">${esc(p.rank)}</span>` : ''}`
     : '<span class="muted">—</span>';
-
-/** One team match bout by bout: who fought each position and the points they took. */
-function teamMatchHtml(m: MatchHistoryDto, team: TeamMatchSummary): string {
-  const w = m.status === 'completed' && m.winnerSide ? m[m.winnerSide] : null;
-  const rows = team.bouts
-    .map((b) => {
-      const won = (side: Side) => (b.finished && b.winner === side ? ' won' : '');
-      const marks = (side: Side) => sideMarksHtml(b.score, side);
-      return `<tr>
-        <td class="pos">${esc(b.label)}</td>
-        <td class="player red${won('red')}">${member(b.red)}</td>
-        <td class="marks red">${marks('red')}</td>
-        <td class="end">${b.endMark ? esc(b.endMark) : b.finished ? '' : '<span class="muted">–</span>'}</td>
-        <td class="marks">${marks('white')}</td>
-        <td class="player${won('white')}">${member(b.white)}</td>
-      </tr>`;
-    })
-    .join('');
-  return `<article class="team-match">
-    <h3>${m.matchNumber !== null ? `#${m.matchNumber} · ` : ''}${esc(m.roundLabel ?? '')}
-      <span class="tally">${tallyHtml(team)}${w ? ` · <strong>${esc(w.name)}</strong> wins` : ''}</span></h3>
-    <table class="bouts">
-      <thead><tr><th></th>
-        <th class="player red"><span class="dot red"></span>${name(m.red, 'TBD')}</th><th></th><th></th><th></th>
-        <th class="player"><span class="dot white"></span>${name(m.white, 'TBD')}</th></tr></thead>
-      <tbody>${rows}</tbody>
-    </table>
-    ${m.shimpan ? `<p class="shimpan">${shimpanLine(m.shimpan)}</p>` : ''}
-  </article>`;
-}
 
 const shimpanName = (p: ShimpanPerson | null) => (p ? esc(p.name) : '<span class="muted">—</span>');
 
 /** The two fukushin, "Cruz, Reyes" (— where nobody is noted). */
 const fukushinText = (s: Shimpan) => `${shimpanName(s.fukushin[0])}, ${shimpanName(s.fukushin[1])}`;
 
-/** "Shushin Tanaka · Fukushin Cruz, Reyes", with each role named, as on the court display. */
-const shimpanLine = (s: Shimpan) =>
-  `<span class="role">Shushin</span> ${shimpanName(s.shushin)} · <span class="role">Fukushin</span> ${fukushinText(s)}`;
+const was = (html: string) => `<s class="was">${html}</s>`;
+/** The latest value, after the one it replaced struck through. */
+const withWas = (now: string, before: string | null | undefined) =>
+  before ? `${was(before)} ${now}` : now;
 
-function teamDetails(matches: MatchHistoryDto[]): string {
-  const played = matches.filter((m) => m.team);
+/** In a score cell: what was recorded on a small struck line above the latest value. */
+const stacked = (now: string, before: string) => `<div class="was-line">${was(before)}</div>${now}`;
+
+const fouls = (n: number) => '▲'.repeat(n);
+
+/** How an individual match ended, for the middle column (points need no mark). */
+function individualEnd(m: MatchHistoryDto): string {
+  if (m.status !== 'completed' || !m.resultType) return '';
+  if (m.resultType === 'points') return '';
+  if (m.resultType === 'forfeit') return 'Fusensho / Kiken';
+  if (m.resultType === 'encho') return 'E';
+  if (m.resultType === 'decision') return 'Hantei';
+  if (m.resultType === 'hikiwake') return '×';
+  return esc(RESULT_LABELS[m.resultType]);
+}
+
+/** One filled-in row: player, ▲ and points per side, the position and end mark between. */
+function filledRow(
+  label: string,
+  names: Record<Side, string>,
+  score: ScoreSummary | null,
+  before: { score: ScoreSummary; endMark: string | null } | null,
+  end: string,
+  winner: Side | null,
+): string {
+  const cells = (side: Side) => {
+    const pts = score ? pointsHtml(score, side) : '';
+    const f = score ? fouls(score.hansoku[side]) : '';
+    const oldPts = before ? pointsHtml(before.score, side) : '';
+    const oldF = before ? fouls(before.score.hansoku[side]) : '';
+    return {
+      pts: before && oldPts !== pts ? stacked(pts, oldPts || '·') : pts,
+      fouls: before && oldF !== f ? stacked(f, oldF || '·') : f,
+    };
+  };
+  const r = cells('red');
+  const w = cells('white');
+  const oldEnd = before?.endMark && before.endMark !== '✓' ? esc(before.endMark) : '';
+  const mid = before && oldEnd !== end ? stacked(end, oldEnd || '·') : end;
+  const won = (side: Side) => (winner === side ? ' won' : '');
+  return `<tr>
+    <td class="player red${won('red')}">${names.red}</td><td class="fouls red">${r.fouls}</td><td class="points red">${r.pts}</td>
+    <td class="mid"><span class="pos">${esc(label)}</span><div class="end">${mid}</div></td>
+    <td class="points">${w.pts}</td><td class="fouls">${w.fouls}</td><td class="player${won('white')}">${names.white}</td>
+  </tr>`;
+}
+
+/** "Ana (Points)" or "Hikiwake", for the result line. */
+function outcomeText(m: MatchHistoryDto, o: BoutResult): string {
+  if (o.winner === null) return 'Hikiwake';
+  return `${esc(m[o.winner]?.name ?? (o.winner === 'red' ? 'Red' : 'White'))} (${esc(RESULT_LABELS[o.resultType])})`;
+}
+
+/** A played match as a filled-in paper score sheet, with what changed after it started. */
+function matchSheetHtml(m: ReportMatch): string {
+  const c = m.changes ?? null;
+  const replaced = (side: Side, i: number) => {
+    const old = c?.replaced[side][i];
+    return old ? esc(old) : null;
+  };
+  const stage = [m.pool, m.roundLabel].filter((s, i, all) => s && all.indexOf(s) === i).join(' · ');
+  const winner = m.status === 'completed' ? m.winnerSide : null;
+  const rows = m.team
+    ? m.team.bouts
+        .map((b, i) =>
+          filledRow(
+            b.label,
+            {
+              red: withWas(member(b.red), b.label === 'Daihyosen' ? null : replaced('red', i)),
+              white: withWas(
+                member(b.white),
+                b.label === 'Daihyosen' ? null : replaced('white', i),
+              ),
+            },
+            b.score,
+            c?.bouts[i] ?? null,
+            b.endMark && b.endMark !== '✓' ? esc(b.endMark) : '',
+            b.finished ? b.winner : null,
+          ),
+        )
+        .join('')
+    : filledRow(
+        'Shiai',
+        {
+          red: withWas(name(m.red, 'TBD'), replaced('red', 0)),
+          white: withWas(name(m.white, 'TBD'), replaced('white', 0)),
+        },
+        m.score,
+        c?.bouts[0] ?? null,
+        individualEnd(m),
+        winner,
+      );
+  const result =
+    m.status !== 'completed'
+      ? '<span class="muted">Not finished</span>'
+      : m.resultType === 'hikiwake' || !m.winnerSide
+        ? 'Hikiwake'
+        : outcomeText(m, {
+            winner: m.winnerSide,
+            resultType: m.resultType ?? 'points',
+            reason: null,
+          });
+  const shimpan = (now: ShimpanPerson | null | undefined, old: string | null | undefined) =>
+    withWas(now ? esc(now.name) : '<span class="muted">—</span>', old ? esc(old) : null);
+  const notes = c?.notes.length
+    ? `<div class="changes"><span class="k">Changed after the match started</span>
+        <ul>${c.notes
+          .map(
+            (n) =>
+              `<li><b>${n.by === 'admin' ? 'Admin' : 'Operator'}</b>: ${esc(n.what)}${
+                n.reasons.length ? ` — ${n.reasons.map(esc).join('; ')}` : ''
+              }</li>`,
+          )
+          .join('')}</ul></div>`
+    : '';
+  return `<article class="sheet">
+    <div class="sheet-head">
+      <span class="no">${m.matchNumber !== null ? `#${m.matchNumber}` : ''}</span>
+      <span class="stage">${esc(stage)}${m.status === 'in_progress' ? ' <span class="live">On court now</span>' : ''}</span>
+      <span class="court">${m.courtNumber !== null ? `Court <b>${courtLetter(m.courtNumber)}</b>` : ''}</span>
+    </div>
+    <table class="grid${m.team ? '' : ' single'}">
+      <colgroup><col class="c-player"><col class="c-fouls"><col class="c-points"><col class="c-mid"><col class="c-points"><col class="c-fouls"><col class="c-player"></colgroup>
+      <thead>
+        <tr class="sides">
+          <th colspan="3" class="aka">${m.team ? name(m.red, 'TBD') : 'Aka · Red'}</th>
+          <th></th>
+          <th colspan="3" class="shiro">${m.team ? name(m.white, 'TBD') : 'Shiro · White'}</th>
+        </tr>
+        <tr class="cols"><th>Player</th><th>▲</th><th>Points</th><th>E · Hantei · ×</th><th>Points</th><th>▲</th><th>Player</th></tr>
+      </thead>
+      <tbody>${rows}</tbody>
+    </table>
+    <div class="result">
+      <span><span class="k">Winner</span> ${withWas(result, c?.outcome ? outcomeText(m, c.outcome) : null)}</span>
+      ${m.team ? `<span><span class="k">Wins</span> ${m.team.tally.red.wins}–${m.team.tally.white.wins} <span class="k">Ippon</span> ${m.team.tally.red.ippon}–${m.team.tally.white.ippon}</span>` : ''}
+    </div>
+    <div class="result">
+      <span><span class="k">Shushin</span> ${shimpan(m.shimpan?.shushin, c?.shimpan.shushin)}</span>
+      <span><span class="k">Fukushin</span> ${shimpan(m.shimpan?.fukushin[0], c?.shimpan.fukushin[0])}, ${shimpan(m.shimpan?.fukushin[1], c?.shimpan.fukushin[1])}</span>
+      <span><span class="k">Recorded by</span> ${m.recordedBy ? esc(m.recordedBy) : '<span class="write"></span>'}</span>
+    </div>
+    ${notes}
+  </article>`;
+}
+
+/** Every match that was played, as score sheets in the order they finished. */
+function matchSheets(matches: ReportMatch[]): string {
+  const last = Number.MAX_SAFE_INTEGER;
+  const played = matches
+    .filter((m) => m.started && (m.status === 'completed' || m.status === 'in_progress'))
+    .sort(
+      (a, b) =>
+        (a.completedAt ?? last) - (b.completedAt ?? last) ||
+        (a.matchNumber ?? last) - (b.matchNumber ?? last),
+    );
   if (played.length === 0) return '';
-  return `<section class="team-details">
-    <h2>Bout by bout</h2>
-    ${played.map((m) => (m.team ? teamMatchHtml(m, m.team) : '')).join('')}
+  return `<section class="sheets">
+    <h2>Score sheets</h2>
+    <p class="legend">Points: M men · K kote · D do · T tsuki · H from hansoku — the first point is circled. ▲ one per hansoku. Between the points: E encho · Hantei · × hikiwake. <s class="was">Struck through</s>: what was recorded before a later change.</p>
+    ${played.map(matchSheetHtml).join('')}
   </section>`;
 }
 
-function resultsTable(matches: MatchHistoryDto[]): string {
+/**
+ * One side's score in the results table, where white is on the left and red on the right
+ * of the winner: points grow outward from the winner column, ▲ on the outside. A team
+ * match shows that team's bout wins and ippon instead.
+ */
+function sideScoreHtml(m: MatchHistoryDto, side: Side): string {
+  if (m.team) return esc(formatTeamSide(m.team, side));
+  if (!m.score) return '';
+  const marks = sideMarksHtml(m.score, side, side === 'white');
+  return marks || '<span class="pt">·</span>';
+}
+
+function resultsTable(matches: ReportMatch[]): string {
   if (matches.length === 0) return '<p class="muted">No matches yet.</p>';
   // Only when someone noted who refereed; otherwise the column would be empty.
   const withShimpan = matches.some((m) => m.shimpan);
@@ -230,11 +423,12 @@ function resultsTable(matches: MatchHistoryDto[]): string {
       return `<tr>
         <td class="num">${m.matchNumber ?? ''}</td>
         <td>${esc(m.roundLabel ?? '')}</td>
-        <td><span class="dot red"></span>${name(m.red, 'TBD')}</td>
-        <td><span class="dot white"></span>${name(m.white, 'TBD')}</td>
+        <td class="side white"><span class="dot white"></span>${name(m.white, 'TBD')}</td>
+        <td class="score white">${sideScoreHtml(m, 'white')}</td>
         <td class="win">${w ? esc(w.name) : ''}</td>
-        <td>${status}</td>
-        <td class="score">${matchScoreHtml(m)}</td>
+        <td class="score">${sideScoreHtml(m, 'red')}</td>
+        <td class="side red">${name(m.red, 'TBD')}<span class="dot red after"></span></td>
+        <td>${status}${m.changes?.notes.length ? ' <span class="changed">· changed</span>' : ''}</td>
         ${
           withShimpan
             ? m.shimpan
@@ -246,7 +440,7 @@ function resultsTable(matches: MatchHistoryDto[]): string {
     })
     .join('');
   return `<table class="results">
-    <thead><tr><th>No.</th><th>Round</th><th>Red</th><th>White</th><th>Winner</th><th>Result</th><th>Score (red – white)</th>${withShimpan ? '<th>Shushin</th><th>Fukushin</th>' : ''}</tr></thead>
+    <thead><tr><th>No.</th><th>Round</th><th>White</th><th class="score white">Score</th><th class="win">Winner</th><th>Score</th><th class="side red">Red</th><th>Result</th>${withShimpan ? '<th>Shushin</th><th>Fukushin</th>' : ''}</tr></thead>
     <tbody>${rows}</tbody></table>`;
 }
 
@@ -261,7 +455,6 @@ function standingsHtml(s: Standings): string {
 /** Self-contained printable HTML for one division: standings, bracket, and all results. */
 export function renderDivisionReport(r: DivisionReport): string {
   const size = pageSize(r.bracket);
-  const byId = new Map(r.matches.map((m) => [m.id, m]));
   const standings = r.bracket ? bracketStandings(r.bracket, r.matches) : null;
   const generated = r.generatedAt.toLocaleString('en-GB', {
     day: 'numeric',
@@ -288,16 +481,22 @@ export function renderDivisionReport(r: DivisionReport): string {
   .standings { display: flex; flex-wrap: wrap; gap: 3mm 8mm; margin-bottom: 5mm; }
   .place { font-size: 11pt; }
   .medal { display: inline-block; min-width: 9mm; font-weight: 700; }
-  .bracket { display: grid; column-gap: 6mm; min-height: ${Math.max(60, size.height - 70)}mm; }
-  .round { font-weight: 700; font-size: 9pt; text-transform: uppercase; letter-spacing: .05em; color: #444; padding-bottom: 2mm; }
-  .cell { display: flex; align-items: center; padding: .6mm 0; }
-  .match { width: 100%; border: .3mm solid #999; border-radius: 1.5mm; overflow: hidden; break-inside: avoid; }
-  .match.bye { border-style: dashed; color: #888; }
-  .match .meta { font-size: 7.5pt; color: #666; padding: .4mm 1.5mm; border-bottom: .2mm solid #ddd; min-height: 4mm; }
-  .line { padding: .6mm 1.5mm .6mm 2.5mm; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-left: 1.2mm solid transparent; }
-  .line.red { border-left-color: #c8102e; }
-  .line.white { border-left-color: #bbb; }
-  .line.won { font-weight: 700; }
+  .bracket { position: relative; margin-bottom: 4mm; }
+  .bracket .round { position: absolute; top: 0; white-space: nowrap; font-weight: 700; font-size: 8pt; text-transform: uppercase; letter-spacing: .05em; color: #444; padding-left: 1mm; }
+  .entrant { position: absolute; left: 0; display: flex; align-items: center; border-bottom: .2mm solid #e2e2e2; overflow: hidden; }
+  .entrant.alt { background: #f6f6f6; }
+  .entrant .seat { width: 7mm; flex: none; text-align: center; font-size: 7.5pt; color: #777; font-variant-numeric: tabular-nums; }
+  .entrant .who { min-width: 0; padding-right: 1.5mm; border-left: .2mm solid #ccc; padding-left: 2mm; }
+  .entrant .nm, .champ .nm { font-size: 8.5pt; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .entrant .club, .champ .club { font-size: 6.5pt; line-height: 1.1; color: #777; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ln { position: absolute; border: 0 solid #9a9a9a; }
+  .ln.h { height: 0; border-top-width: .35mm; }
+  .ln.v { width: 0; border-left-width: .35mm; }
+  .ln.on { border-color: #c8102e; z-index: 1; }
+  .lbl { position: absolute; font-size: 6.5pt; color: #555; white-space: nowrap; line-height: 1.2; }
+  .champ { position: absolute; border: .35mm solid #999; border-radius: 1mm; padding: .8mm 2mm; background: #fff; }
+  .champ.on { border-color: #c8102e; }
+  .champ .k { font-size: 6.5pt; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: #c8102e; }
   .results-page { break-before: page; }
   h2 { font-size: 13pt; margin: 0 0 3mm; }
   table.results { width: 100%; border-collapse: collapse; font-size: 9pt; }
@@ -307,6 +506,9 @@ export function renderDivisionReport(r: DivisionReport): string {
   .num { font-variant-numeric: tabular-nums; }
   .win { font-weight: 700; }
   .score { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .results .score.white, .results .side.red { text-align: right; }
+  .results .win { text-align: center; }
+  .dot.after { margin: 0 0 0 1.5mm; }
   .pt { display: inline-flex; align-items: center; justify-content: center; width: 1.5em; height: 1.5em; border: .25mm solid transparent; border-radius: 50%; }
   .pt.first { border-color: currentColor; }
   .sep { margin: 0 .2em; }
@@ -314,25 +516,34 @@ export function renderDivisionReport(r: DivisionReport): string {
   .dot { display: inline-block; width: 2.2mm; height: 2.2mm; border-radius: 50%; margin-right: 1.5mm; vertical-align: middle; border: .2mm solid #999; }
   .dot.red { background: #c8102e; border-color: #c8102e; }
   .dot.white { background: #fff; }
-  .team-details { margin-top: 6mm; }
-  .team-match { break-inside: avoid; margin-bottom: 5mm; }
-  .team-match h3 { font-size: 10.5pt; margin: 0 0 1.5mm; display: flex; justify-content: space-between; gap: 4mm; }
-  .team-match .tally { font-weight: 400; color: #444; }
-  table.bouts { width: 100%; border-collapse: collapse; font-size: 9pt; table-layout: fixed; }
-  .bouts th { border-bottom: .4mm solid #111; padding: 1mm 1.5mm; font-weight: 700; }
-  .bouts td { border-bottom: .2mm solid #ddd; padding: .8mm 1.5mm; vertical-align: middle; }
-  .bouts tr { break-inside: avoid; }
-  .bouts .pos { width: 20mm; font-size: 8pt; text-transform: uppercase; letter-spacing: .04em; color: #555; }
-  .bouts .player { text-align: left; }
-  .bouts .player.red { text-align: right; }
-  .bouts .player.won { font-weight: 700; }
-  .bouts .marks { width: 22mm; white-space: nowrap; }
-  .bouts .marks.red { text-align: right; }
-  .bouts .end { width: 16mm; text-align: center; font-size: 8pt; color: #444; }
   .hansoku { font-size: .75em; color: #888; }
   .shimpan { font-size: 8pt; color: #444; }
   p.shimpan { margin: 1mm 0 0; }
   .shimpan .role { color: #777; }
+${SHEET_CSS}
+  .sheets { break-before: page; margin-top: 8mm; }
+  .was-line { font-size: 8pt; line-height: 1.1; }
+  .was-line .pt { width: 1.3em; height: 1.3em; }
+  .legend { font-size: 8pt; color: #444; margin: 0 0 3mm; }
+  .sheets .sheet { padding: 1.5mm 3mm 2mm; margin-bottom: 3mm; }
+  .sheets .sheet-head { margin-bottom: 1mm; }
+  .sheets .sheet-head .no, .sheets .sheet-head .court b { font-size: 13pt; }
+  .sheets .grid th, .sheets .grid td { padding: .4mm 1.5mm; }
+  .sheets .grid .sides th { font-size: 10pt; padding: .6mm 2mm; }
+  .sheets .grid tbody td { height: 7.5mm; }
+  .sheets .grid.single tbody td { height: 11mm; }
+  .sheets .grid .player { font-size: 10pt; }
+  .sheets .result { margin-top: 1mm; }
+  .grid .points { text-align: left; white-space: nowrap; }
+  .grid .points.red { text-align: right; }
+  .grid .fouls { text-align: center; color: #555; }
+  .grid .player.won { font-weight: 700; }
+  .grid .mid .end { font-size: 9pt; font-weight: 600; }
+  .was, .was .pt { color: #888; text-decoration: line-through; }
+  .changed { color: #b45309; font-size: 8pt; }
+  .changes { margin-top: 1mm; font-size: 8.5pt; border-top: .2mm dashed #999; padding-top: 1mm; }
+  .changes .k { font-size: 7.5pt; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: #555; }
+  .changes ul { margin: .5mm 0 0; padding-left: 5mm; }
   @media screen { body { padding: 10mm; max-width: ${size.width}mm; margin: 0 auto; } }
 </style></head>
 <body>
@@ -341,11 +552,11 @@ export function renderDivisionReport(r: DivisionReport): string {
     <div class="meta-line">${r.shimpanCho ? `Shimpan-cho: ${esc(r.shimpanCho.name)}<br>` : ''}${esc(rulesLine(r.rules))}<br>Generated ${esc(generated)}</div>
   </header>
   ${standings ? standingsHtml(standings) : ''}
-  ${r.bracket ? bracketHtml(r.bracket, byId) : ''}
+  ${r.bracket ? bracketHtml(r.bracket, size.width - 20) : ''}
   <section class="${r.bracket ? 'results-page' : ''}">
     <h2>Results</h2>
     ${resultsTable(r.matches)}
   </section>
-  ${teamDetails(r.matches)}
+  ${matchSheets(r.matches)}
 </body></html>`;
 }

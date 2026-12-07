@@ -1,10 +1,21 @@
-import { rulesConfigSchema, type MatchFormat, type TeamSize } from '@kendo/shared';
+import {
+  matchChanges,
+  rulesConfigSchema,
+  type MatchHistoryDto,
+  type MatchFormat,
+  type TeamSize,
+} from '@kendo/shared';
 import { eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { divisions, players, tournaments } from '../db/schema.js';
+import { loadMatchEvents } from '../db/event-store.js';
+import { divisionEntries, divisions, players, tournaments } from '../db/schema.js';
 import { notFound } from '../http/errors.js';
 import type { PdfRenderer } from '../pdf/pdf-renderer.js';
-import { renderDivisionReport, type DivisionReport } from '../pdf/report-template.js';
+import {
+  renderDivisionReport,
+  type DivisionReport,
+  type ReportMatch,
+} from '../pdf/report-template.js';
 import { renderScoreSheets } from '../pdf/score-sheets.js';
 import type { BracketService } from './bracket-service.js';
 import type { HistoryService } from './history-service.js';
@@ -65,9 +76,38 @@ export class ReportService {
       divisionName: d.name,
       rules: rulesConfigSchema.parse(JSON.parse(d.rulesJson)),
       bracket: this.brackets.getBracket(divisionId),
-      matches: this.history.divisionHistory(divisionId),
+      matches: this.withChanges(d.tournamentId, this.history.divisionHistory(divisionId)),
       generatedAt: new Date(),
     };
+  }
+
+  /** Each started match with how its latest record differs from what was recorded on court. */
+  private withChanges(tournamentId: number, list: MatchHistoryDto[]): ReportMatch[] {
+    const people = new Map(
+      this.db
+        .select({ id: players.id, name: players.name })
+        .from(players)
+        .where(eq(players.tournamentId, tournamentId))
+        .all()
+        .map((p) => [p.id, p.name]),
+    );
+    const entries = new Map(
+      this.db
+        .select({ id: divisionEntries.id, playerId: divisionEntries.playerId })
+        .from(divisionEntries)
+        .all()
+        .map((e) => [e.id, e.playerId]),
+    );
+    const ctx = {
+      personName: (id: number) => people.get(id) ?? null,
+      entryName: (id: number) => {
+        const p = entries.get(id);
+        return p != null ? (people.get(p) ?? null) : null;
+      },
+    };
+    return list.map((m) =>
+      m.started ? { ...m, changes: matchChanges(loadMatchEvents(this.db, m.id), ctx) } : m,
+    );
   }
 }
 
