@@ -48,7 +48,8 @@ const write = '<span class="write"></span>';
 /** Who fills a side: the name, or where they come from with a line to write the name. */
 function sideName(m: SheetMatch, side: Side): string {
   const c: CompetitorInfo | null = m[side];
-  if (c) return `${esc(c.name)}${c.dojo ? ` <span class="dojo">${esc(c.dojo)}</span>` : ''}`;
+  if (c)
+    return `<div>${esc(c.name)}</div>${c.dojo ? `<div class="club">${esc(c.dojo)}</div>` : ''}`;
   const f = m.from[side];
   if (!f) return write;
   return `<span class="muted">${f.loser ? 'Loser' : 'Winner'} of #${f.matchNumber ?? f.id}</span> ${write}`;
@@ -142,7 +143,7 @@ function sheetHtml(m: SheetMatch, size: TeamSize, newPage: boolean, blank: boole
     </div>
     <div class="result">
       <span><span class="k">Shushin</span> ${shimpanName(m.shimpan?.shushin)}</span>
-      <span><span class="k">Fukushin</span> ${shimpanName(m.shimpan?.fukushin[0])} ${shimpanName(m.shimpan?.fukushin[1])}</span>
+      <span><span class="k">Fukushin</span> ${shimpanName(m.shimpan?.fukushin[0])}; ${shimpanName(m.shimpan?.fukushin[1])}</span>
       <span><span class="k">Recorded by</span> ${write}</span>
     </div>
   </article>`;
@@ -188,6 +189,7 @@ export function renderScoreSheets(d: ScoreSheetsData): string {
   .legend { font-size: 8pt; color: #444; margin: 0 0 4mm; }
   .muted { color: #777; }
   .dojo { color: #666; font-size: .85em; }
+  .club { color: #666; font-size: .8em; font-weight: 400; line-height: 1.15; }
 ${SHEET_CSS}
   .empty { font-size: 12pt; margin-top: 10mm; }
   @media screen { body { padding: 10mm; max-width: 297mm; margin: 0 auto; } }

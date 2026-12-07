@@ -475,9 +475,9 @@ describe('shimpan', () => {
       (e) => e.text,
     );
     expect(log.filter((t) => t.includes('shimpan'))).toEqual([
-      'Operator noted the shimpan: shushin Hiroshi Sato; fukushin Liza Cruz, —',
-      'Operator noted the shimpan: shushin Hiroshi Sato; fukushin Liza Cruz, Daniel Lim (was shushin Hiroshi Sato; fukushin Liza Cruz, —)',
-      'Admin noted the shimpan: shushin Ono Sensei; fukushin Liza Cruz, Daniel Lim (was shushin Hiroshi Sato; fukushin Liza Cruz, Daniel Lim) (From the shimpan table sheet)',
+      'Operator noted the shimpan: shushin Hiroshi Sato; fukushin Liza Cruz and —',
+      'Operator noted the shimpan: shushin Hiroshi Sato; fukushin Liza Cruz and Daniel Lim (was shushin Hiroshi Sato; fukushin Liza Cruz and —)',
+      'Admin noted the shimpan: shushin Ono Sensei; fukushin Liza Cruz and Daniel Lim (was shushin Hiroshi Sato; fukushin Liza Cruz and Daniel Lim) (From the shimpan table sheet)',
     ]);
 
     // A shimpan on a match can't be deleted from the players list.

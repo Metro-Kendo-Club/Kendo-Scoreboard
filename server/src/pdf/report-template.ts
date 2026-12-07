@@ -81,18 +81,20 @@ export function pageSize(bracket: BracketDto | null): { width: number; height: n
   return { width: 297, height: Math.ceil(needed + 20) };
 }
 
+/** "Match time 2:00 min · first to 2 · encho 1:00 min": times say they are minutes. */
 export function rulesLine(r: RulesConfig): string {
   const encho = !r.enchoEnabled
     ? 'no encho'
     : r.enchoTimeMs === null
       ? 'encho: sudden death'
-      : `encho ${formatClock(r.enchoTimeMs)}`;
-  return `${formatClock(r.matchTimeMs)} · first to ${r.pointsToWin} · ${encho}`;
+      : `encho ${formatClock(r.enchoTimeMs)} min`;
+  return `Match time ${formatClock(r.matchTimeMs)} min · first to ${r.pointsToWin} · ${encho}`;
 }
 
-function name(c: CompetitorInfo | null, fallback: string): string {
-  if (!c) return `<span class="muted">${esc(fallback)}</span>`;
-  return `${esc(c.name)}${c.dojo ? ` <span class="dojo">${esc(c.dojo)}</span>` : ''}`;
+/** The name, the club smaller on its own line below it; `before`/`after` sit on the name's line. */
+function name(c: CompetitorInfo | null, fallback: string, before = '', after = ''): string {
+  if (!c) return `<div>${before}<span class="muted">${esc(fallback)}</span>${after}</div>`;
+  return `<div>${before}${esc(c.name)}${after}</div>${c.dojo ? `<div class="club">${esc(c.dojo)}</div>` : ''}`;
 }
 
 /** Height of one entrant's row in the bracket, in mm. */
@@ -223,8 +225,9 @@ const member = (p: { name: string; rank: string | null } | null) =>
 
 const shimpanName = (p: ShimpanPerson | null) => (p ? esc(p.name) : '<span class="muted">—</span>');
 
-/** The two fukushin, "Cruz, Reyes" (— where nobody is noted). */
-const fukushinText = (s: Shimpan) => `${shimpanName(s.fukushin[0])}, ${shimpanName(s.fukushin[1])}`;
+/** The two fukushin, one per line: names written "Last, First" already hold a comma. */
+const fukushinLines = (s: Shimpan) =>
+  s.fukushin.map((p) => `<div>${shimpanName(p)}</div>`).join('');
 
 const was = (html: string) => `<s class="was">${html}</s>`;
 /** The latest value, after the one it replaced struck through. */
@@ -370,7 +373,7 @@ function matchSheetHtml(m: ReportMatch): string {
     </div>
     <div class="result">
       <span><span class="k">Shushin</span> ${shimpan(m.shimpan?.shushin, c?.shimpan.shushin)}</span>
-      <span><span class="k">Fukushin</span> ${shimpan(m.shimpan?.fukushin[0], c?.shimpan.fukushin[0])}, ${shimpan(m.shimpan?.fukushin[1], c?.shimpan.fukushin[1])}</span>
+      <span><span class="k">Fukushin</span> ${shimpan(m.shimpan?.fukushin[0], c?.shimpan.fukushin[0])}; ${shimpan(m.shimpan?.fukushin[1], c?.shimpan.fukushin[1])}</span>
       <span><span class="k">Recorded by</span> ${m.recordedBy ? esc(m.recordedBy) : '<span class="write"></span>'}</span>
     </div>
     ${notes}
@@ -423,16 +426,16 @@ function resultsTable(matches: ReportMatch[]): string {
       return `<tr>
         <td class="num">${m.matchNumber ?? ''}</td>
         <td>${esc(m.roundLabel ?? '')}</td>
-        <td class="side white"><span class="dot white"></span>${name(m.white, 'TBD')}</td>
+        <td class="side white">${name(m.white, 'TBD', '<span class="dot white"></span>')}</td>
         <td class="score white">${sideScoreHtml(m, 'white')}</td>
         <td class="win">${w ? esc(w.name) : ''}</td>
         <td class="score">${sideScoreHtml(m, 'red')}</td>
-        <td class="side red">${name(m.red, 'TBD')}<span class="dot red after"></span></td>
+        <td class="side red">${name(m.red, 'TBD', '', '<span class="dot red after"></span>')}</td>
         <td>${status}${m.changes?.notes.length ? ' <span class="changed">· changed</span>' : ''}</td>
         ${
           withShimpan
             ? m.shimpan
-              ? `<td class="shimpan">${shimpanName(m.shimpan.shushin)}</td><td class="shimpan">${fukushinText(m.shimpan)}</td>`
+              ? `<td class="shimpan">${shimpanName(m.shimpan.shushin)}</td><td class="shimpan">${fukushinLines(m.shimpan)}</td>`
               : '<td></td><td></td>'
             : ''
         }
@@ -446,7 +449,9 @@ function resultsTable(matches: ReportMatch[]): string {
 
 function standingsHtml(s: Standings): string {
   const item = (place: string, c: CompetitorInfo | null) =>
-    c ? `<div class="place"><span class="medal">${place}</span>${name(c, '')}</div>` : '';
+    c
+      ? `<div class="place"><span class="medal">${place}</span><div>${name(c, '')}</div></div>`
+      : '';
   return `<section class="standings">
     ${item('1st', s.first)}${item('2nd', s.second)}${s.third.map((c) => item('3rd', c)).join('')}
   </section>`;
@@ -479,7 +484,8 @@ export function renderDivisionReport(r: DivisionReport): string {
   .muted { color: #888; }
   .dojo { color: #666; font-size: .85em; }
   .standings { display: flex; flex-wrap: wrap; gap: 3mm 8mm; margin-bottom: 5mm; }
-  .place { font-size: 11pt; }
+  .place { font-size: 11pt; display: flex; align-items: baseline; }
+  .club { color: #666; font-size: .8em; font-weight: 400; line-height: 1.15; }
   .medal { display: inline-block; min-width: 9mm; font-weight: 700; }
   .bracket { position: relative; margin-bottom: 4mm; }
   .bracket .round { position: absolute; top: 0; white-space: nowrap; font-weight: 700; font-size: 8pt; text-transform: uppercase; letter-spacing: .05em; color: #444; padding-left: 1mm; }
