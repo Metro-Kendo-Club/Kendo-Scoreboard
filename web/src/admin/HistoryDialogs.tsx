@@ -68,13 +68,16 @@ export function MatchLogDialog({
             )}
           </p>
           {m.shimpan && (
-            <p className="text-neutral-400">
-              Shushin <span className="text-neutral-200">{m.shimpan.shushin?.name ?? '—'}</span>
-              {' · '}Fukushin{' '}
-              <span className="text-neutral-200">
-                {m.shimpan.fukushin[0]?.name ?? '—'}, {m.shimpan.fukushin[1]?.name ?? '—'}
-              </span>
-            </p>
+            <dl className="grid grid-cols-[auto_1fr] gap-x-2 text-neutral-400">
+              <dt>Shushin</dt>
+              <dd className="text-neutral-200">{m.shimpan.shushin?.name ?? '—'}</dd>
+              {/* One fukushin per line: names written "Last, First" already hold a comma. */}
+              <dt>Fukushin</dt>
+              <dd className="text-neutral-200">
+                <div>{m.shimpan.fukushin[0]?.name ?? '—'}</div>
+                <div>{m.shimpan.fukushin[1]?.name ?? '—'}</div>
+              </dd>
+            </dl>
           )}
         </div>
       )}

@@ -135,7 +135,7 @@ describe('renderDivisionReport', () => {
     expect(html).toMatch(/^<!doctype html>/);
     expect(html).toContain('Metro Ken Cup');
     expect(html).toContain('Men&#39;s Open');
-    expect(html).toContain('5:00 · first to 2 · encho: sudden death');
+    expect(html).toContain('Match time 5:00 min · first to 2 · encho: sudden death');
     expect(html).not.toMatch(/<link|<script|src="http/); // nothing to fetch: works offline
   });
 
@@ -208,7 +208,7 @@ describe('renderDivisionReport', () => {
     });
     expect(out).toContain('<th>Shushin</th><th>Fukushin</th>');
     expect(out).toContain(
-      '<td class="shimpan">Tanaka</td><td class="shimpan">Cruz, <span class="muted">—</span></td>',
+      '<td class="shimpan">Tanaka</td><td class="shimpan"><div>Cruz</div><div><span class="muted">—</span></div></td>',
     );
     expect(out).toContain('<td></td><td></td>'); // match 2: nobody noted
     expect(html).not.toContain('<th>Shushin</th>'); // no columns when no match has shimpan

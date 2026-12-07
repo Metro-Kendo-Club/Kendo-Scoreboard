@@ -190,22 +190,27 @@ function Header({ courtNumber, match }: { courtNumber: number; match: MatchSumma
       <span className="shrink-0 font-bold tracking-widest uppercase">
         Court {courtLetter(courtNumber)}
       </span>
-      <span className="flex min-w-0 flex-col items-end leading-tight">
-        <span className="text-neutral-300">
-          {match.matchNumber !== null && `Match ${match.matchNumber}`}
-          {match.divisionName && ` · ${match.divisionName}`}
-          {match.roundLabel && ` · ${match.roundLabel}`}
-        </span>
-        {/* Shimpan in the header's spare room, so no layout below loses height. */}
-        {match.shimpan && (
-          <span className="text-[2.8vh] text-neutral-400">
-            Shushin <span className="text-neutral-200">{match.shimpan.shushin?.name ?? '—'}</span>
-            {' · '}Fukushin{' '}
-            <span className="text-neutral-200">
-              {match.shimpan.fukushin[0]?.name ?? '—'}, {match.shimpan.fukushin[1]?.name ?? '—'}
-            </span>
+      {/* Shimpan in the header's spare room, so no layout below loses height. One fukushin
+          per line: names written "Last, First" already hold a comma. */}
+      {match.shimpan && (
+        <span className="grid shrink-0 grid-cols-[auto_auto_auto_auto] items-baseline gap-x-[0.6vw] text-[2.8vh] leading-tight text-neutral-400">
+          <span>Shushin</span>
+          <span className="max-w-[24vw] truncate text-neutral-200">
+            {match.shimpan.shushin?.name ?? '—'}
           </span>
-        )}
+          <span className="ml-[1vw]">Fukushin</span>
+          <span className="max-w-[24vw] truncate text-neutral-200">
+            {match.shimpan.fukushin[0]?.name ?? '—'}
+          </span>
+          <span className="col-start-4 max-w-[24vw] truncate text-neutral-200">
+            {match.shimpan.fukushin[1]?.name ?? '—'}
+          </span>
+        </span>
+      )}
+      <span className="line-clamp-2 min-w-0 text-right leading-tight text-neutral-300">
+        {match.matchNumber !== null && `Match ${match.matchNumber}`}
+        {match.divisionName && ` · ${match.divisionName}`}
+        {match.roundLabel && ` · ${match.roundLabel}`}
       </span>
     </header>
   );

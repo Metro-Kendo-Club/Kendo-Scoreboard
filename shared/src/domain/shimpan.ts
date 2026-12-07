@@ -79,10 +79,10 @@ export const toShimpanIds = (s: Shimpan | null | undefined): ShimpanIds =>
       }
     : NO_SHIMPAN;
 
-/** "Shushin Tanaka; fukushin Cruz, —" with a name for each id (— where nobody is noted). */
+/** "shushin Tanaka; fukushin Cruz and —" with a name for each id (— where nobody is noted). */
 export function formatShimpan(ids: ShimpanIds, name: (playerId: number) => string): string {
   const n = (id: number | null) => (id === null ? '—' : name(id));
-  return `shushin ${n(ids.shushin)}; fukushin ${n(ids.fukushin[0])}, ${n(ids.fukushin[1])}`;
+  return `shushin ${n(ids.shushin)}; fukushin ${n(ids.fukushin[0])} and ${n(ids.fukushin[1])}`;
 }
 
 /**
