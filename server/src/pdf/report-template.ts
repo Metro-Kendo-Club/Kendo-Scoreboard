@@ -3,6 +3,7 @@ import {
   courtLetter,
   formatClock,
   formatTeamSide,
+  layoutKnockout,
   scoreMarks,
   type BracketDto,
   type CompetitorInfo,
@@ -46,24 +47,97 @@ const loser = (m: MatchHistoryDto) =>
 const winner = (m: MatchHistoryDto) =>
   m.status === 'completed' && m.winnerSide ? m[m.winnerSide] : null;
 
-/** Medal positions from a finished (or partly finished) bracket. */
-export function bracketStandings(
-  bracket: BracketDto,
-  matches: MatchHistoryDto[],
-): Standings | null {
+/** A place in the drawn bracket: a match, or a bye or a match not created yet. */
+type DrawMatch = Pick<
+  MatchHistoryDto,
+  'id' | 'matchNumber' | 'slot' | 'status' | 'winnerSide' | 'resultType' | 'red' | 'white'
+>;
+
+/** The bracket as drawn: a generated one, or matches made by hand laid out as one. */
+interface Draw {
+  rounds: { label: string; matches: DrawMatch[] }[];
+  /** Fights for 3rd place, drawn below the bracket. */
+  thirdPlace?: MatchHistoryDto[];
+}
+
+/**
+ * Matches made by hand (not in a pool) as a bracket, laid out like the Brackets page. A
+ * side that enters after the first round is drawn from the first column through byes, and
+ * a place nobody has created a match for yet is drawn empty. null when they are not a knockout.
+ */
+function handMadeDraw(matches: MatchHistoryDto[]): Draw | null {
+  const layout = layoutKnockout(matches.filter((m) => m.bracketId === null && m.pool === null));
+  if (!layout) return null;
+  const cells = layout.rounds.map((r) => new Map(r.cells.map((c) => [c.slot, c])));
+  const rounds: DrawMatch[][] = layout.rounds.map(() => []);
+  let fake = 0;
+  const place = (ri: number, m: Omit<DrawMatch, 'id'> & { id?: number }) =>
+    rounds[ri]?.push({ ...m, id: m.id ?? --fake });
+  /** One competitor going through byes from the first column to round `ri`. */
+  const byes = (ri: number, slot: number, c: CompetitorInfo | null) => {
+    for (let r = ri, s = slot; r >= 0; r--, s *= 2) {
+      place(r, {
+        matchNumber: null,
+        slot: s,
+        status: 'completed',
+        winnerSide: 'red',
+        resultType: 'bye',
+        red: c,
+        white: null,
+      });
+    }
+  };
+  const visit = (ri: number, slot: number) => {
+    const cell = cells[ri]?.get(slot);
+    const m = cell?.match;
+    place(
+      ri,
+      m
+        ? { ...m, slot }
+        : {
+            matchNumber: null,
+            slot,
+            status: 'scheduled',
+            winnerSide: null,
+            resultType: null,
+            red: null,
+            white: null,
+          },
+    );
+    if (ri === 0) return;
+    (['red', 'white'] as const).forEach((side, j) => {
+      if (cells[ri - 1]?.has(2 * slot + j)) visit(ri - 1, 2 * slot + j);
+      else byes(ri - 1, 2 * slot + j, m?.[side] ?? null);
+    });
+  };
+  visit(layout.rounds.length - 1, 0);
+  return {
+    rounds: layout.rounds.map((r, i) => ({
+      label: r.label,
+      matches: (rounds[i] ?? []).sort((a, b) => (a.slot ?? 0) - (b.slot ?? 0)),
+    })),
+    thirdPlace: layout.losers,
+  };
+}
+
+/**
+ * Medal positions from a finished (or partly finished) bracket. With a fight for 3rd place,
+ * its winner is 3rd; otherwise both semi-final losers are.
+ */
+export function bracketStandings(bracket: Draw, matches: MatchHistoryDto[]): Standings | null {
   const byId = new Map(matches.map((m) => [m.id, m]));
   const finalRound = bracket.rounds.at(-1);
   const final = finalRound?.matches[0] ? byId.get(finalRound.matches[0].id) : undefined;
   if (!final || final.status !== 'completed') return null;
+  const thirdPlace = bracket.thirdPlace ?? [];
   const semis = bracket.rounds.length >= 2 ? (bracket.rounds.at(-2)?.matches ?? []) : [];
   return {
     first: winner(final),
     second: loser(final),
-    third: semis
-      .map((s) => byId.get(s.id))
-      .filter((s): s is MatchHistoryDto => s !== undefined)
-      .map(loser)
-      .filter((c): c is CompetitorInfo => c !== null),
+    third: (thirdPlace.length > 0
+      ? thirdPlace.map((m) => byId.get(m.id)).map((m) => m && winner(m))
+      : semis.map((s) => byId.get(s.id)).map((s) => s && loser(s))
+    ).filter((c): c is CompetitorInfo => !!c),
   };
 }
 
@@ -74,8 +148,8 @@ export const esc = (s: string | null | undefined) =>
   );
 
 /** Page size in mm that fits the bracket: A4/A3 landscape, A3 portrait, or taller. */
-export function pageSize(bracket: BracketDto | null): { width: number; height: number } {
-  const rows = bracket?.rounds[0]?.matches.length ?? 0;
+export function pageSize(bracket: Draw | null): { width: number; height: number } {
+  const rows = (bracket?.rounds[0]?.matches.length ?? 0) + (bracket?.thirdPlace?.length ?? 0) * 1.5;
   const needed = 45 + rows * 2 * ROW;
   if (needed <= 190) return { width: 297, height: 210 };
   if (needed <= 277) return { width: 420, height: 297 };
@@ -102,6 +176,9 @@ function name(c: CompetitorInfo | null, fallback: string, before = '', after = '
 /** Height of one entrant's row in the bracket, in mm. */
 const ROW = 7;
 const HEAD = 6;
+/** Widths of the bracket's entrants column and its winner box, in mm. */
+const L = 58;
+const WIN = 40;
 
 /** An entrant in the bracket's first column: the name, the club smaller below it. */
 function entrantHtml(c: CompetitorInfo | null, bye: boolean): string {
@@ -113,12 +190,10 @@ function entrantHtml(c: CompetitorInfo | null, bye: boolean): string {
  * The bracket as a draw sheet: entrants listed down the left, joined by lines round by
  * round. The lines of whoever goes through are red; the rest stay gray.
  */
-function bracketHtml(bracket: BracketDto, width: number): string {
+function bracketHtml(bracket: Draw, width: number, winnerLabel = 'Winner'): string {
   const first = bracket.rounds[0]?.matches ?? [];
   if (first.length === 0) return '';
   const rounds = bracket.rounds.length;
-  const L = 58;
-  const WIN = 40;
   const W = (width - L - WIN) / rounds;
   const out: string[] = [];
   const hl = (x1: number, x2: number, y: number, on: boolean) =>
@@ -183,7 +258,7 @@ function bracketHtml(bracket: BracketDto, width: number): string {
   if (final && lastCenter !== null) {
     const champ = final.status === 'completed' && final.winnerSide ? final[final.winnerSide] : null;
     out.push(`<div class="champ${champ ? ' on' : ''}" style="left:${L + rounds * W + 1.5}mm;top:${lastCenter - 6}mm;width:${WIN - 2}mm">
-      <div class="k">Winner</div>${champ ? entrantHtml(champ, false) : '<div class="nm muted">—</div>'}</div>`);
+      <div class="k">${esc(winnerLabel)}</div>${champ ? entrantHtml(champ, false) : '<div class="nm muted">—</div>'}</div>`);
   }
   return `<section class="bracket" style="height:${HEAD + first.length * 2 * ROW + 2}mm">${out.join('')}</section>`;
 }
@@ -458,8 +533,20 @@ function standingsHtml(s: Standings): string {
 /** Self-contained printable HTML for one division: standings, bracket, and all results. */
 export function renderDivisionReport(r: DivisionReport): string {
   const matches = r.final ? r.matches.map((m) => ({ ...m, changes: null })) : r.matches;
-  const size = pageSize(r.bracket);
-  const standings = r.bracket ? bracketStandings(r.bracket, matches) : null;
+  const draw: Draw | null = r.bracket ?? handMadeDraw(matches);
+  const size = pageSize(draw);
+  const standings = draw ? bracketStandings(draw, matches) : null;
+  // A fight for 3rd place is drawn on its own below, its round as wide as the bracket's.
+  const roundWidth = draw ? (size.width - 20 - L - WIN) / draw.rounds.length : 0;
+  const thirdPlace = (draw?.thirdPlace ?? [])
+    .map((m) =>
+      bracketHtml(
+        { rounds: [{ label: m.label ?? 'Fight for 3rd place', matches: [{ ...m, slot: 0 }] }] },
+        L + WIN + roundWidth,
+        '3rd place',
+      ),
+    )
+    .join('');
   const generated = r.generatedAt.toLocaleString('en-GB', {
     day: 'numeric',
     month: 'short',
@@ -557,8 +644,8 @@ ${SHEET_CSS}
     <div class="meta-line">${r.final ? 'Final results<br>' : ''}${r.shimpanCho ? `Shimpan-cho: ${esc(r.shimpanCho.name)}<br>` : ''}${esc(rulesLine(r.rules))}<br>Generated ${esc(generated)}</div>
   </header>
   ${standings ? standingsHtml(standings) : ''}
-  ${r.bracket ? bracketHtml(r.bracket, size.width - 20) : ''}
-  <section class="${r.bracket ? 'results-page' : ''}">
+  ${draw ? bracketHtml(draw, size.width - 20) + thirdPlace : ''}
+  <section class="${draw ? 'results-page' : ''}">
     <h2>Results</h2>
     ${resultsTable(matches)}
   </section>
