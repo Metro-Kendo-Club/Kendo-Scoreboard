@@ -131,6 +131,8 @@ export const eventPayloadSchemas = {
       result: boutResultSchema.nullable(),
       outcome: boutResultSchema.nullable(),
       note: z.string().max(500),
+      /** Seq of the point that counts as the bout's first (circled), when corrected. */
+      first: z.number().int().positive().optional(),
     }),
   ]),
 } as const;

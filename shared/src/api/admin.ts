@@ -292,6 +292,11 @@ export const correctScoreSchema = z.object({
     .default([]),
   /** Who wins when the corrected score no longer decides the match. */
   winner: z.enum(SIDES).nullable().default(null),
+  /** The point really scored first: one on the bout by seq, or one of `add` by index. */
+  first: z
+    .union([z.object({ seq: id }), z.object({ added: z.number().int().min(0).max(19) })])
+    .nullable()
+    .default(null),
   /** Required to save; kept in the match history. */
   reason: z.string().trim().max(500).default(''),
   dryRun: z.boolean().default(false),
