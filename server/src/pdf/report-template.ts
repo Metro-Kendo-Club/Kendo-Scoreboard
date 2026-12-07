@@ -2,6 +2,7 @@ import {
   RESULT_LABELS,
   courtLetter,
   formatClock,
+  formatTeamSide,
   formatTeamTally,
   scoreMarks,
   type BracketDto,
@@ -133,18 +134,18 @@ function bracketHtml(bracket: BracketDto, byId: Map<number, MatchHistoryDto>): s
  * One side's point marks, growing outward from the middle: red is on the left, so its marks
  * read right to left with the first point next to the middle.
  */
-function pointsHtml(score: ScoreSummary, side: Side): string {
+function pointsHtml(score: ScoreSummary, side: Side, left = side === 'red'): string {
   const marks = scoreMarks(score, side).map(
     (x) => `<span class="pt${x.first ? ' first' : ''}">${esc(x.symbol)}</span>`,
   );
-  return (side === 'red' ? marks.reverse() : marks).join('');
+  return (left ? marks.reverse() : marks).join('');
 }
 
 /** A side's point marks with a ▲ per hansoku it committed on the outside. */
-function sideMarksHtml(score: ScoreSummary, side: Side): string {
+function sideMarksHtml(score: ScoreSummary, side: Side, left = side === 'red'): string {
   const fouls = '▲'.repeat(score.hansoku[side]);
-  const marks = pointsHtml(score, side);
-  if (side === 'red') return (fouls ? `<span class="hansoku">${fouls}</span> ` : '') + marks;
+  const marks = pointsHtml(score, side, left);
+  if (left) return (fouls ? `<span class="hansoku">${fouls}</span> ` : '') + marks;
   return marks + (fouls ? ` <span class="hansoku">${fouls}</span>` : '');
 }
 
@@ -350,6 +351,18 @@ function matchSheets(matches: ReportMatch[]): string {
   </section>`;
 }
 
+/**
+ * One side's score in the results table, where white is on the left and red on the right
+ * of the winner: points grow outward from the winner column, ▲ on the outside. A team
+ * match shows that team's bout wins and ippon instead.
+ */
+function sideScoreHtml(m: MatchHistoryDto, side: Side): string {
+  if (m.team) return esc(formatTeamSide(m.team, side));
+  if (!m.score) return '';
+  const marks = sideMarksHtml(m.score, side, side === 'white');
+  return marks || '<span class="pt">·</span>';
+}
+
 function resultsTable(matches: ReportMatch[]): string {
   if (matches.length === 0) return '<p class="muted">No matches yet.</p>';
   // Only when someone noted who refereed; otherwise the column would be empty.
@@ -366,11 +379,12 @@ function resultsTable(matches: ReportMatch[]): string {
       return `<tr>
         <td class="num">${m.matchNumber ?? ''}</td>
         <td>${esc(m.roundLabel ?? '')}</td>
-        <td><span class="dot red"></span>${name(m.red, 'TBD')}</td>
-        <td><span class="dot white"></span>${name(m.white, 'TBD')}</td>
+        <td class="side white"><span class="dot white"></span>${name(m.white, 'TBD')}</td>
+        <td class="score white">${sideScoreHtml(m, 'white')}</td>
         <td class="win">${w ? esc(w.name) : ''}</td>
+        <td class="score">${sideScoreHtml(m, 'red')}</td>
+        <td class="side red">${name(m.red, 'TBD')}<span class="dot red after"></span></td>
         <td>${status}${m.changes?.notes.length ? ' <span class="changed">· changed</span>' : ''}</td>
-        <td class="score">${matchScoreHtml(m)}</td>
         ${
           withShimpan
             ? m.shimpan
@@ -382,7 +396,7 @@ function resultsTable(matches: ReportMatch[]): string {
     })
     .join('');
   return `<table class="results">
-    <thead><tr><th>No.</th><th>Round</th><th>Red</th><th>White</th><th>Winner</th><th>Result</th><th>Score (red – white)</th>${withShimpan ? '<th>Shushin</th><th>Fukushin</th>' : ''}</tr></thead>
+    <thead><tr><th>No.</th><th>Round</th><th>White</th><th class="score white">Score</th><th class="win">Winner</th><th>Score</th><th class="side red">Red</th><th>Result</th>${withShimpan ? '<th>Shushin</th><th>Fukushin</th>' : ''}</tr></thead>
     <tbody>${rows}</tbody></table>`;
 }
 
@@ -443,6 +457,9 @@ export function renderDivisionReport(r: DivisionReport): string {
   .num { font-variant-numeric: tabular-nums; }
   .win { font-weight: 700; }
   .score { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .results .score.white, .results .side.red { text-align: right; }
+  .results .win { text-align: center; }
+  .dot.after { margin: 0 0 0 1.5mm; }
   .pt { display: inline-flex; align-items: center; justify-content: center; width: 1.5em; height: 1.5em; border: .25mm solid transparent; border-radius: 50%; }
   .pt.first { border-color: currentColor; }
   .sep { margin: 0 .2em; }

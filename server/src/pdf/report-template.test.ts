@@ -154,6 +154,40 @@ describe('renderDivisionReport', () => {
     expect(html).toContain('Not played');
   });
 
+  it('orders the results like the sheet: white, its score, winner, red score, red', () => {
+    const out = renderDivisionReport({
+      tournamentName: 'Cup',
+      divisionName: 'Open',
+      rules: DEFAULT_RULES,
+      bracket: null,
+      matches: [
+        {
+          ...match(1, 1, 0, 'Ana', 'Ben', 'white'),
+          score: {
+            red: ['K'],
+            white: ['M', 'D'],
+            hansoku: { red: 0, white: 1 },
+            encho: false,
+            firstSide: 'white',
+          },
+        },
+      ],
+      generatedAt: new Date(0),
+    });
+    const head = out.slice(out.indexOf('<table class="results">'), out.indexOf('</thead>'));
+    expect(
+      head
+        .replace(/\s+/g, '')
+        .replace(/<[^>]+>/g, '|')
+        .replace(/\|+/g, '|'),
+    ).toBe('|No.|Round|White|Score|Winner|Score|Red|Result|');
+    // White is left of the winner: its first point next to the winner, ▲ on the outside.
+    expect(out).toContain(
+      '<td class="score white"><span class="hansoku">▲</span> <span class="pt">D</span><span class="pt first">M</span></td>',
+    );
+    expect(out).toContain('<td class="score"><span class="pt">K</span></td>');
+  });
+
   it('puts the shushin and fukushin in their own labelled columns', () => {
     const sp = (playerId: number, name: string) => ({ playerId, name, dojo: 'X', rank: null });
     const withShimpan = [
@@ -273,7 +307,8 @@ describe('team matches in the report', () => {
   });
 
   it('shows bout wins and ippon instead of one bout score', () => {
-    expect(html).toContain('<td class="score">1–0 wins · 2–1 ippon</td>');
+    expect(html).toContain('<td class="score white">0 wins · 1 ippon</td>');
+    expect(html).toContain('<td class="score">1 win · 2 ippon</td>');
   });
 
   it('lists every position with both players and their points', () => {
