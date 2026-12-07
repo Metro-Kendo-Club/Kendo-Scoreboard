@@ -5,7 +5,7 @@ import { Button, ErrorText, useAction } from './ui.js';
 /**
  * "PDF" downloads the division report (or its paper score sheets for the matches not played
  * yet); "Print view" opens it as a page to print. The report can leave out what changed after
- * each match started and show only the final results.
+ * each match started and show only the final results, as it does unless unticked.
  */
 export function ReportButtons({
   divisionId,
@@ -23,7 +23,7 @@ export function ReportButtons({
   children?: ReactNode;
 }) {
   const pdf = useAction();
-  const [final, setFinal] = useState(false);
+  const [final, setFinal] = useState(true);
   const q = path === 'report' && final ? '?final=1' : query;
   return (
     <div role="group" aria-label={label} className="flex flex-wrap items-center gap-2">
