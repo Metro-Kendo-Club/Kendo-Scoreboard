@@ -76,7 +76,7 @@ export const esc = (s: string | null | undefined) =>
 /** Page size in mm that fits the bracket: A4/A3 landscape, A3 portrait, or taller. */
 export function pageSize(bracket: BracketDto | null): { width: number; height: number } {
   const rows = bracket?.rounds[0]?.matches.length ?? 0;
-  const needed = 50 + rows * 13;
+  const needed = 45 + rows * 2 * ROW;
   if (needed <= 190) return { width: 297, height: 210 };
   if (needed <= 277) return { width: 420, height: 297 };
   if (needed <= 400) return { width: 297, height: 420 };
@@ -97,37 +97,95 @@ function name(c: CompetitorInfo | null, fallback: string): string {
   return `${esc(c.name)}${c.dojo ? ` <span class="dojo">${esc(c.dojo)}</span>` : ''}`;
 }
 
-function bracketHtml(bracket: BracketDto, byId: Map<number, MatchHistoryDto>): string {
-  const rows = bracket.rounds[0]?.matches.length ?? 1;
-  const headers = bracket.rounds
-    .map(
-      (r, col) =>
-        `<div class="round" style="grid-column:${col + 1};grid-row:1">${esc(r.label)}</div>`,
-    )
-    .join('');
-  const cells = bracket.rounds
-    .flatMap((r, col) => {
-      const span = 2 ** col;
-      return r.matches.map((m) => {
+/** Height of one entrant's row in the bracket, in mm. */
+const ROW = 7;
+const HEAD = 6;
+
+/** An entrant in the bracket's first column: the name, the club smaller below it. */
+function entrantHtml(c: CompetitorInfo | null, bye: boolean): string {
+  if (!c) return `<div class="nm muted">${bye ? 'bye' : 'TBD'}</div>`;
+  return `<div class="nm">${esc(c.name)}</div>${c.dojo ? `<div class="club">${esc(c.dojo)}</div>` : ''}`;
+}
+
+/**
+ * The bracket as a draw sheet: entrants listed down the left, joined by lines round by
+ * round. The lines of whoever goes through are red; the rest stay gray.
+ */
+function bracketHtml(
+  bracket: BracketDto,
+  byId: Map<number, MatchHistoryDto>,
+  width: number,
+): string {
+  const first = bracket.rounds[0]?.matches ?? [];
+  if (first.length === 0) return '';
+  const rounds = bracket.rounds.length;
+  const L = 58;
+  const WIN = 40;
+  const W = (width - L - WIN) / rounds;
+  const out: string[] = [];
+  const hl = (x1: number, x2: number, y: number, on: boolean) =>
+    out.push(
+      `<div class="ln h${on ? ' on' : ''}" style="left:${x1}mm;top:${y}mm;width:${x2 - x1}mm"></div>`,
+    );
+  const vl = (x: number, y1: number, y2: number, on: boolean) =>
+    out.push(
+      `<div class="ln v${on ? ' on' : ''}" style="left:${x}mm;top:${y1}mm;height:${y2 - y1}mm"></div>`,
+    );
+  const rowY = (row: number) => HEAD + (row + 0.5) * ROW;
+
+  first.forEach((m, i) => {
+    const k = m.slot ?? i;
+    const bye = m.resultType === 'bye';
+    (['red', 'white'] as const).forEach((side, j) => {
+      const row = 2 * k + j;
+      out.push(`<div class="entrant${row % 2 ? '' : ' alt'}" style="top:${HEAD + row * ROW}mm;width:${L}mm;height:${ROW}mm">
+        <span class="seat">${row + 1}</span><div class="who">${entrantHtml(m[side], bye)}</div></div>`);
+    });
+  });
+
+  let prev: (number | undefined)[] = [];
+  let lastCenter: number | null = null;
+  bracket.rounds.forEach((r, ri) => {
+    const x0 = L + ri * W;
+    const xm = x0 + W / 2;
+    out.push(`<div class="round" style="left:${xm}mm;width:${W / 2}mm">${esc(r.label)}</div>`);
+    const centers: (number | undefined)[] = [];
+    r.matches.forEach((m, i) => {
+      const k = m.slot ?? i;
+      const yr = ri === 0 ? rowY(2 * k) : prev[2 * k];
+      const yw = ri === 0 ? rowY(2 * k + 1) : prev[2 * k + 1];
+      if (yr === undefined || yw === undefined) return;
+      const yc = (yr + yw) / 2;
+      const done = m.status === 'completed' && m.winnerSide !== null;
+      const won = (side: Side) => done && m.winnerSide === side;
+      hl(x0, xm, yr, won('red'));
+      hl(x0, xm, yw, won('white'));
+      vl(xm, yr, yc, won('red'));
+      vl(xm, yc, yw, won('white'));
+      hl(xm, x0 + W, yc, done);
+      if (m.resultType !== 'bye') {
         const full = byId.get(m.id);
-        const bye = m.resultType === 'bye';
-        const line = (side: 'red' | 'white') => {
-          const won = m.status === 'completed' && m.winnerSide === side && !bye;
-          return `<div class="line ${side}${won ? ' won' : ''}">${name(m[side], bye ? 'bye' : 'TBD')}</div>`;
-        };
-        // Already-escaped HTML pieces: the match number and the score marks.
-        const meta = bye
-          ? 'bye'
-          : [m.matchNumber !== null ? `#${m.matchNumber}` : '', full ? matchScoreHtml(full) : '']
-              .filter(Boolean)
-              .join(' · ');
-        return `<div class="cell" style="grid-column:${col + 1};grid-row:${2 + (m.slot ?? 0) * span} / span ${span}">
-          <div class="match${bye ? ' bye' : ''}"><div class="meta">${meta}</div>${line('red')}${line('white')}</div>
-        </div>`;
-      });
-    })
-    .join('');
-  return `<section class="bracket" style="grid-template-columns:repeat(${bracket.rounds.length},1fr);grid-template-rows:auto repeat(${rows},1fr)">${headers}${cells}</section>`;
+        const label = m.matchNumber !== null ? `#${m.matchNumber}` : '';
+        out.push(`<div class="lbl" style="left:${xm + 1}mm;top:${yc - 3.4}mm">${label}</div>`);
+        if (full && full.status === 'completed') {
+          out.push(
+            `<div class="lbl score" style="left:${xm + 1}mm;top:${yc + 0.5}mm">${matchScoreHtml(full)}</div>`,
+          );
+        }
+      }
+      centers[k] = yc;
+      if (ri === rounds - 1 && k === 0) lastCenter = yc;
+    });
+    prev = centers;
+  });
+
+  const final = bracket.rounds.at(-1)?.matches[0];
+  if (final && lastCenter !== null) {
+    const champ = final.status === 'completed' && final.winnerSide ? final[final.winnerSide] : null;
+    out.push(`<div class="champ${champ ? ' on' : ''}" style="left:${L + rounds * W + 1.5}mm;top:${lastCenter - 6}mm;width:${WIN - 2}mm">
+      <div class="k">Winner</div>${champ ? entrantHtml(champ, false) : '<div class="nm muted">—</div>'}</div>`);
+  }
+  return `<section class="bracket" style="height:${HEAD + first.length * 2 * ROW + 2}mm">${out.join('')}</section>`;
 }
 
 /**
@@ -438,16 +496,24 @@ export function renderDivisionReport(r: DivisionReport): string {
   .standings { display: flex; flex-wrap: wrap; gap: 3mm 8mm; margin-bottom: 5mm; }
   .place { font-size: 11pt; }
   .medal { display: inline-block; min-width: 9mm; font-weight: 700; }
-  .bracket { display: grid; column-gap: 6mm; min-height: ${Math.max(60, size.height - 70)}mm; }
-  .round { font-weight: 700; font-size: 9pt; text-transform: uppercase; letter-spacing: .05em; color: #444; padding-bottom: 2mm; }
-  .cell { display: flex; align-items: center; padding: .6mm 0; }
-  .match { width: 100%; border: .3mm solid #999; border-radius: 1.5mm; overflow: hidden; break-inside: avoid; }
-  .match.bye { border-style: dashed; color: #888; }
-  .match .meta { font-size: 7.5pt; color: #666; padding: .4mm 1.5mm; border-bottom: .2mm solid #ddd; min-height: 4mm; }
-  .line { padding: .6mm 1.5mm .6mm 2.5mm; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-left: 1.2mm solid transparent; }
-  .line.red { border-left-color: #c8102e; }
-  .line.white { border-left-color: #bbb; }
-  .line.won { font-weight: 700; }
+  .bracket { position: relative; margin-bottom: 4mm; }
+  .bracket .round { position: absolute; top: 0; white-space: nowrap; font-weight: 700; font-size: 8pt; text-transform: uppercase; letter-spacing: .05em; color: #444; padding-left: 1mm; }
+  .entrant { position: absolute; left: 0; display: flex; align-items: center; border-bottom: .2mm solid #e2e2e2; overflow: hidden; }
+  .entrant.alt { background: #f6f6f6; }
+  .entrant .seat { width: 7mm; flex: none; text-align: center; font-size: 7.5pt; color: #777; font-variant-numeric: tabular-nums; }
+  .entrant .who { min-width: 0; padding-right: 1.5mm; border-left: .2mm solid #ccc; padding-left: 2mm; }
+  .entrant .nm, .champ .nm { font-size: 8.5pt; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .entrant .club, .champ .club { font-size: 6.5pt; line-height: 1.1; color: #777; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ln { position: absolute; border: 0 solid #9a9a9a; }
+  .ln.h { height: 0; border-top-width: .35mm; }
+  .ln.v { width: 0; border-left-width: .35mm; }
+  .ln.on { border-color: #c8102e; z-index: 1; }
+  .lbl { position: absolute; font-size: 6.5pt; color: #555; white-space: nowrap; line-height: 1.2; }
+  .lbl.score { color: #222; }
+  .lbl .pt { width: 1.35em; height: 1.35em; }
+  .champ { position: absolute; border: .35mm solid #999; border-radius: 1mm; padding: .8mm 2mm; background: #fff; }
+  .champ.on { border-color: #c8102e; }
+  .champ .k { font-size: 6.5pt; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: #c8102e; }
   .results-page { break-before: page; }
   h2 { font-size: 13pt; margin: 0 0 3mm; }
   table.results { width: 100%; border-collapse: collapse; font-size: 9pt; }
@@ -503,7 +569,7 @@ ${SHEET_CSS}
     <div class="meta-line">${r.shimpanCho ? `Shimpan-cho: ${esc(r.shimpanCho.name)}<br>` : ''}${esc(rulesLine(r.rules))}<br>Generated ${esc(generated)}</div>
   </header>
   ${standings ? standingsHtml(standings) : ''}
-  ${r.bracket ? bracketHtml(r.bracket, byId) : ''}
+  ${r.bracket ? bracketHtml(r.bracket, byId, size.width - 20) : ''}
   <section class="${r.bracket ? 'results-page' : ''}">
     <h2>Results</h2>
     ${resultsTable(r.matches)}
