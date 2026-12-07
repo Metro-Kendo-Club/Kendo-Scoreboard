@@ -282,6 +282,117 @@ describe('score corrections of a team match', () => {
   });
 });
 
+describe('correcting how a match ended', () => {
+  const ctx = { personName: () => null, entryName: () => null };
+
+  it('turns a hantei the operator recorded into the lead at time it was', () => {
+    // Red scored one men and time ran out, but the operator declared a hantei.
+    const h = new MatchHarness({ matchTimeMs: 3 * MIN });
+    h.ok({ type: 'score', side: 'red', technique: 'men' });
+    h.ok({ type: 'startTimer' });
+    h.advance(3 * MIN);
+    h.ok({ type: 'expireTimer' });
+    h.ok({ type: 'declareWinner', side: 'red', resultType: 'decision', reason: 'Hantei' });
+    h.ok({ type: 'completeMatch' });
+
+    const c = { boutIndex: 0, remove: [], add: [], note: 'Red led at time' };
+    // Without an ending, a score correction keeps the declared hantei.
+    expect(planScoreCorrection(h.events, c, h.now).ok).toBe(false);
+    correct(h, { ...c, ending: { type: 'score' } });
+    expect(matchOutcome(h.state)).toMatchObject({ winner: 'red', resultType: 'time' });
+    expect(scoreOf(h.bout, 'red')).toBe(1);
+
+    const log = describeEvents(h.events, { red: null, white: null });
+    expect(log.find((e) => e.type === 'admin_edit')?.text).toBe(
+      'Admin corrected how the match ended: Red wins (Lead at time) (Red led at time)',
+    );
+    const changes = matchChanges(h.events, ctx);
+    expect(changes.bouts[0]?.endMark).toBe('Hantei');
+    expect(changes.outcome).toMatchObject({ winner: 'red', resultType: 'decision' });
+    expect(changes.notes).toEqual([
+      { by: 'admin', what: 'Ending corrected', reasons: ['Red led at time'] },
+    ]);
+
+    // Saying it again changes nothing; an individual match cannot end in hikiwake.
+    const again = planScoreCorrection(h.events, { ...c, ending: { type: 'score' } }, h.now);
+    expect(!again.ok && again.error.message).toBe('It already ended that way');
+    expect(planScoreCorrection(h.events, { ...c, ending: { type: 'hikiwake' } }, h.now).ok).toBe(
+      false,
+    );
+  });
+
+  it('gives a hantei to the side the judges chose, even when it changes the winner', () => {
+    const h = new MatchHarness();
+    h.ok({ type: 'declareWinner', side: 'red', resultType: 'decision', reason: 'Hantei' });
+    h.ok({ type: 'completeMatch' });
+    const plan = correct(h, {
+      boutIndex: 0,
+      remove: [],
+      add: [],
+      ending: { type: 'decision', winner: 'white' },
+    });
+    expect(matchOutcome(plan.before)?.winner).toBe('red');
+    expect(matchOutcome(h.state)).toMatchObject({ winner: 'white', resultType: 'decision' });
+  });
+
+  it('corrects a team bout: hikiwake to hantei, a lead to encho, and back to the score', () => {
+    const h = new MatchHarness({}, false);
+    h.ok({
+      type: 'load',
+      rules: { ...DEFAULT_RULES, matchTimeMs: 3 * MIN, enchoEnabled: false, teamDrawAllowed: true },
+      courtId: 1,
+      format: 'team',
+      boutCount: 3,
+    });
+    const runOut = () => {
+      h.ok({ type: 'startTimer' });
+      h.advance(3 * MIN);
+      h.ok({ type: 'expireTimer' });
+    };
+    // Senpo: red 1–0 at time. Chuken: 0–0 hikiwake. Taisho: white 1–0 at time.
+    h.ok({ type: 'score', side: 'red', technique: 'men' });
+    runOut();
+    h.ok({ type: 'completeBout', draw: false });
+    runOut();
+    h.ok({ type: 'completeBout', draw: false });
+    h.ok({ type: 'score', side: 'white', technique: 'kote' });
+    runOut();
+    h.ok({ type: 'completeBout', draw: false });
+    h.ok({ type: 'completeMatch' });
+    expect(matchOutcome(h.state)).toMatchObject({ winner: null, resultType: 'hikiwake' });
+
+    const c = { remove: [], add: [] };
+    correct(h, { ...c, boutIndex: 1, ending: { type: 'decision', winner: 'white' } });
+    expect(h.state.bouts[1]?.result).toMatchObject({ winner: 'white', resultType: 'decision' });
+    expect(matchOutcome(h.state)).toMatchObject({ winner: 'white', reason: 'Wins 1–2' });
+
+    // Encho and hikiwake must fit the score.
+    const level = planScoreCorrection(
+      h.events,
+      { ...c, boutIndex: 1, ending: { type: 'encho' }, note: 'x' },
+      h.now,
+    );
+    expect(level.ok).toBe(false);
+    const lead = planScoreCorrection(
+      h.events,
+      { ...c, boutIndex: 0, ending: { type: 'hikiwake' }, note: 'x' },
+      h.now,
+    );
+    expect(lead.ok).toBe(false);
+
+    correct(h, { ...c, boutIndex: 0, ending: { type: 'encho' } });
+    expect(h.state.bouts[0]?.result).toMatchObject({ winner: 'red', resultType: 'encho' });
+    // A later score correction keeps the encho while red is still ahead.
+    correct(h, { boutIndex: 0, remove: [], add: [{ side: 'red', mark: 'hansoku' }] });
+    expect(h.state.bouts[0]?.result).toMatchObject({ winner: 'red', resultType: 'encho' });
+    correct(h, { ...c, boutIndex: 0, ending: { type: 'score' } });
+    expect(h.state.bouts[0]?.result).toMatchObject({ winner: 'red', resultType: 'time' });
+
+    const notes = matchChanges(h.events, ctx).notes.map((n) => n.what);
+    expect(notes).toEqual(['Ending corrected (Senpo, Chuken)', 'Score corrected (Senpo)']);
+  });
+});
+
 describe('matchChanges', () => {
   const names: Record<number, string> = { 1: 'Tanaka', 2: 'Cruz', 3: 'Reyes' };
   const ctx = { personName: (id: number) => names[id] ?? null, entryName: () => null };

@@ -222,6 +222,26 @@ describe('score corrections', () => {
     });
     expect(r.statusCode).toBe(409);
   });
+
+  it('corrects how a finished match ended and lists it on the report', async () => {
+    const { div, sf } = await playedBracket();
+    const url = `/api/matches/${sf.id}/score-correction`;
+    const hantei = { boutIndex: 0, ending: { type: 'decision', winner: 'red' } };
+    const preview = await ok<ScoreCorrectionPreviewDto>('POST', url, { ...hantei, dryRun: true });
+    expect(preview).toMatchObject({ winnerChanged: false, after: { resultType: 'decision' } });
+    // A reason is required to save.
+    const r = await app.fastify.inject({ method: 'POST', url, payload: hantei });
+    expect(r.statusCode).toBe(400);
+    await ok('POST', url, { ...hantei, reason: 'Judges called hantei' });
+    const list = await ok<MatchHistoryDto[]>('GET', '/api/history');
+    expect(list[0]).toMatchObject({ winnerSide: 'red', resultType: 'decision' });
+    const log = await ok<MatchLogDto>('GET', `/api/matches/${sf.id}/log`);
+    expect(log.events.at(-1)!.text).toBe(
+      'Admin corrected how the match ended: Red (Ana) wins (Decision) (Judges called hantei)',
+    );
+    const report = await app.fastify.inject({ url: `/api/divisions/${div.id}/report` });
+    expect(report.body).toContain('Ending corrected — Judges called hantei');
+  });
 });
 
 describe('division report', () => {
