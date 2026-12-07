@@ -856,18 +856,11 @@ function ShimpanStrip({
     <div className="mx-3 mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-2xl bg-neutral-900 px-4 py-2 text-base">
       <span className="font-semibold text-neutral-400">Shimpan</span>
       {shimpan ? (
-        <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3">
-          <span>
-            <span className="text-neutral-400">Shushin</span> {name(shimpan.shushin)}
-          </span>
-          {/* One fukushin per line: names written "Last, First" already hold a comma. */}
-          <span className="flex items-baseline gap-x-1">
-            <span className="text-neutral-400">Fukushin</span>
-            <span className="flex flex-col">
-              <span>{name(shimpan.fukushin[0])}</span>
-              <span>{name(shimpan.fukushin[1])}</span>
-            </span>
-          </span>
+        <span className="min-w-0 flex-1">
+          <span className="text-neutral-400">Shushin</span> {name(shimpan.shushin)}
+          {/* "; " between the fukushin: names written "Last, First" already hold a comma. */}
+          <span className="ml-3 text-neutral-400">Fukushin</span> {name(shimpan.fukushin[0])};{' '}
+          {name(shimpan.fukushin[1])}
         </span>
       ) : (
         <span className="min-w-0 flex-1 text-neutral-500">Not noted (optional)</span>
