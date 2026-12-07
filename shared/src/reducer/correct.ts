@@ -22,6 +22,11 @@ export interface ScoreCorrection {
   add: { side: Side; mark: CorrectionMark }[];
   /** Who wins when the corrected score no longer decides the bout or match. */
   winner?: Side | null;
+  /**
+   * The point that was really scored first (the circled one): a point on the bout by its
+   * seq, or one of `add` by its index. Omit to keep the order the points were entered in.
+   */
+  first?: { seq: number } | { added: number } | null;
   note: string;
 }
 
@@ -61,7 +66,9 @@ export function planScoreCorrection(
   if (!before.completed) return fail('Only a finished match can have its score corrected');
   const bout = before.bouts[c.boutIndex];
   if (!bout) return fail('That bout was not fought in this match');
-  if (c.remove.length === 0 && c.add.length === 0) return fail('Nothing to correct');
+  const firstNow = bout.points[0]?.seq;
+  const reorder = c.first && !('seq' in c.first && c.first.seq === firstNow);
+  if (c.remove.length === 0 && c.add.length === 0 && !reorder) return fail('Nothing to correct');
 
   const undone = undoneSeqs(events);
   const bySeq = new Map(events.map((e) => [e.seq, e]));
@@ -86,13 +93,21 @@ export function planScoreCorrection(
     added.push({ seq, at: now, boutIndex: c.boutIndex, causedBySeq, type, payload } as MatchEvent);
     return seq;
   };
+  let first: number | undefined;
   const correction = (result: BoutResult | null, outcome: BoutResult | null): MatchEvent => ({
     seq: seq0,
     at: now,
     boutIndex: c.boutIndex,
     causedBySeq: null,
     type: 'admin_edit',
-    payload: { kind: 'score_corrected', removed, result, outcome, note: c.note },
+    payload: {
+      kind: 'score_corrected',
+      removed,
+      result,
+      outcome,
+      note: c.note,
+      ...(first ? { first } : {}),
+    },
   });
   const boutAfter = (extra: MatchEvent[]): BoutState =>
     projectMatch([...events, correction(null, null), ...extra]).bouts[c.boutIndex] ?? bout;
@@ -109,14 +124,23 @@ export function planScoreCorrection(
   }
 
   const hansoku = { ...trimmed.hansoku };
-  for (const a of c.add) {
+  const addedPoints = new Map<number, number>();
+  for (const [i, a] of c.add.entries()) {
     if (a.mark !== 'hansoku') {
-      add('point_scored', { side: a.side, technique: a.mark }, seq0);
+      addedPoints.set(i, add('point_scored', { side: a.side, technique: a.mark }, seq0));
       continue;
     }
     const seq = add('hansoku_given', { side: a.side }, seq0);
     hansoku[a.side]++;
     if (hansoku[a.side] % perPoint === 0) add('hansoku_point', { side: opponentOf(a.side) }, seq);
+  }
+
+  if (reorder && c.first) {
+    first = 'seq' in c.first ? c.first.seq : addedPoints.get(c.first.added);
+    // Points still on the corrected bout, added ones included; hansoku are not points.
+    if (first === undefined || !boutAfter(added).points.some((p) => p.seq === first)) {
+      return fail('The first point must be a point on this bout, not a hansoku or a removed point');
+    }
   }
 
   // Results from the corrected score, as if the bout went the distance: a lead wins on

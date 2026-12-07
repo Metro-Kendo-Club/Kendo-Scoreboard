@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_RULES } from '../domain/rules.js';
-import { describeEvents, matchChanges } from '../history/history.js';
+import { boutScoreSummary, describeEvents, matchChanges, scoreLog } from '../history/history.js';
 import { planScoreCorrection, type ScoreCorrection } from './correct.js';
 import { projectMatch } from './project.js';
 import { matchOutcome, scoreOf, teamScore } from './selectors.js';
@@ -123,6 +123,102 @@ describe('score corrections of an individual match', () => {
     expect(log.find((e) => e.type === 'admin_edit')?.text).toBe(
       'Admin corrected the score: removed hansoku to Red; added men by White; result: Red wins (Points) (Wrong match)',
     );
+  });
+});
+
+describe('correcting which point was first', () => {
+  /** Red kote, white men, red men: red wins 2–1, and red's kote is circled. */
+  function finished() {
+    const h = new MatchHarness({ matchTimeMs: 3 * MIN });
+    h.ok({ type: 'score', side: 'red', technique: 'kote' });
+    h.ok({ type: 'score', side: 'white', technique: 'men' });
+    h.ok({ type: 'score', side: 'red', technique: 'men' });
+    h.ok({ type: 'completeMatch' });
+    return h;
+  }
+  const summary = (h: MatchHarness) => boutScoreSummary(h.state, 0)!;
+
+  it('moves the circle to the chosen point, also when marks are added later', () => {
+    const h = finished();
+    expect(summary(h)).toMatchObject({ red: ['K', 'M'], firstSide: 'red' });
+    const whiteMen = seqOf(h, 'point_scored', 1);
+    correct(h, { boutIndex: 0, remove: [], add: [], first: { seq: whiteMen } });
+    expect(summary(h)).toMatchObject({ red: ['K', 'M'], white: ['M'], firstSide: 'white' });
+    expect(matchOutcome(h.state)).toMatchObject({ winner: 'red', resultType: 'points' });
+    // A later correction appends a mark; the chosen first point stays first.
+    correct(h, { boutIndex: 0, remove: [], add: [{ side: 'red', mark: 'do' }] });
+    expect(summary(h)).toMatchObject({ red: ['K', 'M', 'D'], firstSide: 'white' });
+
+    const c = matchChanges(h.events, { personName: () => null, entryName: () => null });
+    expect(c.bouts[0]?.score.firstSide).toBe('red');
+    const log = describeEvents(h.events, { red: null, white: null });
+    expect(log.find((e) => e.type === 'admin_edit')?.text).toBe(
+      'Admin corrected the score: first point: men by White; result: Red wins (Points) (Wrong match)',
+    );
+  });
+
+  it("puts a red point first within red's own marks", () => {
+    const h = finished();
+    correct(h, { boutIndex: 0, remove: [], add: [], first: { seq: seqOf(h, 'point_scored', 2) } });
+    expect(summary(h)).toMatchObject({ red: ['M', 'K'], firstSide: 'red' });
+  });
+
+  it('can make a point being added the first one', () => {
+    const h = finished();
+    correct(h, {
+      boutIndex: 0,
+      remove: [seqOf(h, 'point_scored', 2)],
+      add: [
+        { side: 'white', mark: 'hansoku' },
+        { side: 'white', mark: 'do' },
+      ],
+      first: { added: 1 },
+      winner: 'white',
+    });
+    expect(summary(h)).toMatchObject({ red: ['K'], white: ['D', 'M'], firstSide: 'white' });
+  });
+
+  it('refuses a hansoku, a removed point, or the point that is already first', () => {
+    const h = new MatchHarness({ matchTimeMs: 3 * MIN });
+    h.ok({ type: 'hansoku', side: 'white' });
+    h.ok({ type: 'score', side: 'red', technique: 'kote' });
+    h.ok({ type: 'score', side: 'red', technique: 'men' });
+    h.ok({ type: 'completeMatch' });
+    const plan = (c: Partial<ScoreCorrection>) =>
+      planScoreCorrection(h.events, { boutIndex: 0, remove: [], add: [], note: 'x', ...c }, h.now);
+    const kote = seqOf(h, 'point_scored', 0);
+    const men = seqOf(h, 'point_scored', 1);
+    expect(plan({ first: { seq: seqOf(h, 'hansoku_given') } }).ok).toBe(false);
+    expect(plan({ first: { seq: men }, remove: [men], winner: 'red' }).ok).toBe(false);
+    expect(plan({ first: { added: 0 }, add: [{ side: 'red', mark: 'hansoku' }] }).ok).toBe(false);
+    const same = plan({ first: { seq: kote } });
+    expect(!same.ok && same.error.message).toBe('Nothing to correct');
+  });
+
+  it('works on one bout of a team match', () => {
+    const h = new MatchHarness({}, false);
+    h.ok({
+      type: 'load',
+      rules: { ...DEFAULT_RULES, enchoEnabled: false },
+      courtId: 1,
+      format: 'team',
+      boutCount: 2,
+    });
+    h.ok({ type: 'score', side: 'red', technique: 'men' });
+    h.ok({ type: 'score', side: 'red', technique: 'men' });
+    h.ok({ type: 'completeBout', draw: false });
+    h.ok({ type: 'score', side: 'red', technique: 'kote' });
+    h.ok({ type: 'score', side: 'white', technique: 'do' });
+    h.ok({ type: 'score', side: 'white', technique: 'do' });
+    h.ok({ type: 'completeBout', draw: false });
+    h.ok({ type: 'completeMatch' });
+    correct(h, { boutIndex: 1, remove: [], add: [], first: { seq: seqOf(h, 'point_scored', 3) } });
+    expect(boutScoreSummary(h.state, 1)).toMatchObject({ white: ['D', 'D'], firstSide: 'white' });
+    expect(boutScoreSummary(h.state, 0)).toMatchObject({ firstSide: 'red' });
+    // The score log keeps the order the marks were scored in and names the first one.
+    const [, bout] = scoreLog(h.events, h.state);
+    expect(bout!.first).toBe(seqOf(h, 'point_scored', 3));
+    expect(bout!.marks.map((m) => m.technique)).toEqual(['kote', 'do', 'do']);
   });
 });
 

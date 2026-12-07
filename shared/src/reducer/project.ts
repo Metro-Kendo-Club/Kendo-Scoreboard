@@ -39,6 +39,13 @@ function updateBout(state: MatchState, index: number, fn: (b: BoutState) => Bout
   return { ...state, bouts };
 }
 
+/** Points in scoring order, with the point an admin corrected to be the first at the head. */
+function withFirst(b: BoutState): BoutState {
+  if (b.firstSeq == null || b.points[0]?.seq === b.firstSeq) return b;
+  const isFirst = (p: { seq: number }) => p.seq === b.firstSeq;
+  return { ...b, points: [...b.points.filter(isFirst), ...b.points.filter((p) => !isFirst(p))] };
+}
+
 /** The first unfinished bout after `after`; otherwise `after` (or the last bout). */
 function nextOpenBout(bouts: readonly BoutState[], after: number): number {
   const i = bouts.findIndex((b, idx) => idx > after && b.result == null);
@@ -86,22 +93,32 @@ export function applyEvent(state: MatchState, e: MatchEvent): MatchState {
       return initialMatchState();
 
     case 'point_scored':
-      return bout((b) => ({
-        ...b,
-        points: [
-          ...b.points,
-          { seq: e.seq, side: e.payload.side, kind: e.payload.technique, phase: b.phase, at: e.at },
-        ],
-      }));
+      return bout((b) =>
+        withFirst({
+          ...b,
+          points: [
+            ...b.points,
+            {
+              seq: e.seq,
+              side: e.payload.side,
+              kind: e.payload.technique,
+              phase: b.phase,
+              at: e.at,
+            },
+          ],
+        }),
+      );
 
     case 'hansoku_point':
-      return bout((b) => ({
-        ...b,
-        points: [
-          ...b.points,
-          { seq: e.seq, side: e.payload.side, kind: 'hansoku', phase: b.phase, at: e.at },
-        ],
-      }));
+      return bout((b) =>
+        withFirst({
+          ...b,
+          points: [
+            ...b.points,
+            { seq: e.seq, side: e.payload.side, kind: 'hansoku', phase: b.phase, at: e.at },
+          ],
+        }),
+      );
 
     case 'hansoku_given':
       return bout((b) => ({
@@ -200,7 +217,11 @@ export function applyEvent(state: MatchState, e: MatchEvent): MatchState {
       if (p.kind === 'lineup_changed')
         return p.lineup && next.loaded ? relineup(next, p.lineup) : next;
       if (p.kind !== 'score_corrected') return next;
-      const corrected = p.result ? bout((b) => ({ ...b, result: p.result })) : next;
+      const first = p.first;
+      const reordered = first ? bout((b) => withFirst({ ...b, firstSeq: first })) : next;
+      const corrected = p.result
+        ? updateBout(reordered, e.boutIndex, (b) => ({ ...b, result: p.result }))
+        : reordered;
       return p.outcome ? { ...corrected, finalOutcome: p.outcome } : corrected;
     }
 

@@ -21,7 +21,7 @@ const markLabel = (m: CorrectionMark) => (m === 'hansoku' ? '▲ Hansoku' : POIN
 
 /**
  * Correct a finished match's score, bout by bout: take off points or hansoku entered by
- * mistake and add missed ones. The server previews the corrected score and result
+ * mistake, add missed ones, and choose which point was scored first (the circled one). The server previews the corrected score and result
  * before anything is saved; the original entries stay in the match history.
  */
 export function ScoreCorrectionEditor({
@@ -36,6 +36,8 @@ export function ScoreCorrectionEditor({
   const [remove, setRemove] = useState<number[]>([]);
   const [add, setAdd] = useState<{ side: Side; mark: CorrectionMark }[]>([]);
   const [winner, setWinner] = useState<Side | null>(null);
+  /** The point chosen as the first: one on the bout by seq, or an added one by index. */
+  const [first, setFirst] = useState<CorrectScore['first']>(null);
   const [reason, setReason] = useState('');
   const [checked, setChecked] = useState<{ key: string; data: ScoreCorrectionPreviewDto } | null>(
     null,
@@ -51,17 +53,20 @@ export function ScoreCorrectionEditor({
     );
   }, [match.id, runLoad]);
 
-  const changed = remove.length > 0 || add.length > 0;
+  const bout = bouts?.[boutIndex];
+  const firstChanged = !!first && !('seq' in first && first.seq === bout?.first);
+  const changed = remove.length > 0 || add.length > 0 || firstChanged;
   const body = (dryRun: boolean): CorrectScore => ({
     boutIndex,
     remove,
     add,
     winner,
+    first: firstChanged ? first : null,
     reason,
     dryRun,
   });
   // Each preview is kept with the draft it was made for, so a stale one never shows.
-  const draftKey = JSON.stringify([boutIndex, remove, add, winner]);
+  const draftKey = JSON.stringify([boutIndex, remove, add, winner, firstChanged ? first : null]);
   const runCheck = check.run;
   useEffect(() => {
     if (!changed) return;
@@ -69,11 +74,11 @@ export function ScoreCorrectionEditor({
       const data = await api<ScoreCorrectionPreviewDto>(
         'POST',
         `/api/matches/${match.id}/score-correction`,
-        { boutIndex, remove, add, winner, dryRun: true },
+        { boutIndex, remove, add, winner, first: firstChanged ? first : null, dryRun: true },
       );
       setChecked({ key: draftKey, data });
     });
-  }, [match.id, boutIndex, remove, add, winner, changed, draftKey, runCheck]);
+  }, [match.id, boutIndex, remove, add, winner, first, firstChanged, changed, draftKey, runCheck]);
   const preview = changed && checked?.key === draftKey ? checked.data : null;
 
   const name = (side: Side) => match[side]?.name ?? sideName(side);
@@ -88,11 +93,42 @@ export function ScoreCorrectionEditor({
     setRemove([]);
     setAdd([]);
     setWinner(null);
+    setFirst(null);
   };
-  const toggle = (seq: number) =>
+  const toggle = (seq: number) => {
+    if (first && 'seq' in first && first.seq === seq) setFirst(null);
     setRemove(remove.includes(seq) ? remove.filter((s) => s !== seq) : [...remove, seq]);
+  };
+  const unAdd = (i: number) => {
+    if (first && 'added' in first) setFirst(null);
+    setAdd(add.filter((_, j) => j !== i));
+  };
 
-  const bout = bouts?.[boutIndex];
+  /** The point circled as the first, as the draft stands; null when none is left. */
+  const firstNow: CorrectScore['first'] =
+    first ?? (bout?.first != null && !remove.includes(bout.first) ? { seq: bout.first } : null);
+  const isFirst = (x: { seq: number } | { added: number }) =>
+    !!firstNow &&
+    ('seq' in x
+      ? 'seq' in firstNow && firstNow.seq === x.seq
+      : 'added' in firstNow && firstNow.added === x.added);
+  /** Points that can be the first, in scoring order: kept ones, then added ones. */
+  const firstChoices = [
+    ...(bout?.marks ?? [])
+      .filter((m) => m.type !== 'hansoku_given' && !remove.includes(m.seq))
+      .map((m) => ({
+        key: { seq: m.seq },
+        side: m.side,
+        symbol: m.type === 'hansoku_point' ? 'H' : m.technique ? POINT_SYMBOLS[m.technique] : '',
+        added: false,
+      })),
+    ...add.flatMap((a, i) =>
+      a.mark === 'hansoku'
+        ? []
+        : [{ key: { added: i }, side: a.side, symbol: POINT_SYMBOLS[a.mark], added: true }],
+    ),
+  ];
+
   const team = match.format === 'team';
   const canSave =
     changed &&
@@ -141,7 +177,16 @@ export function ScoreCorrectionEditor({
               : `border-neutral-700 bg-neutral-800 hover:border-red-400 ${m.type === 'hansoku_given' ? 'text-amber-300' : ''}`
         }`}
       >
-        <span className={off ? 'line-through' : ''}>{label}</span>
+        <span
+          className={`${off ? 'line-through' : ''} ${
+            !off && m.type !== 'hansoku_given' && isFirst({ seq: m.seq })
+              ? 'inline-flex h-6 w-6 items-center justify-center rounded-full border border-current'
+              : ''
+          }`}
+          title={isFirst({ seq: m.seq }) ? 'First point' : undefined}
+        >
+          {label}
+        </span>
         {!auto && <span className="font-sans text-xs text-neutral-400">{off ? 'keep' : '✕'}</span>}
       </button>
     );
@@ -162,10 +207,18 @@ export function ScoreCorrectionEditor({
               type="button"
               title="Take this added mark off again"
               aria-label={`Undo adding ${a.mark} for ${name(s)}`}
-              onClick={() => setAdd(add.filter((_, j) => j !== i))}
+              onClick={() => unAdd(i)}
               className="inline-flex min-h-9 min-w-9 items-center justify-center gap-1 rounded-lg border border-emerald-500 bg-emerald-900/40 px-2 font-mono text-emerald-200"
             >
-              {a.mark === 'hansoku' ? '▲' : POINT_SYMBOLS[a.mark]}
+              <span
+                className={
+                  isFirst({ added: i })
+                    ? 'inline-flex h-6 w-6 items-center justify-center rounded-full border border-current'
+                    : ''
+                }
+              >
+                {a.mark === 'hansoku' ? '▲' : POINT_SYMBOLS[a.mark]}
+              </span>
               <span className="font-sans text-xs">new ✕</span>
             </button>
           ),
@@ -198,6 +251,10 @@ export function ScoreCorrectionEditor({
         {team ? 'bout and team results are' : 'result is'} worked out again from the corrected
         score. The original entries stay in the match history, marked as removed.
       </p>
+      <p className="text-sm text-neutral-400">
+        Points are listed in the order they were scored, and the first one is circled, as on the
+        score sheets. If another point was really scored first, choose it under First point.
+      </p>
       <ErrorText error={load.error} />
       {team && bouts && (
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="Bout">
@@ -224,6 +281,30 @@ export function ScoreCorrectionEditor({
             {side('red')}
             {side('white')}
           </div>
+          {firstChoices.length > 1 && (
+            <div className="flex flex-col gap-1.5">
+              <span className="text-sm text-neutral-400">
+                First point{team ? ` of ${bout.label}` : ''}, in the order scored
+              </span>
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label="First point">
+                {firstChoices.map((c) => (
+                  <Button
+                    key={JSON.stringify(c.key)}
+                    size="sm"
+                    tone={isFirst(c.key) ? 'primary' : 'secondary'}
+                    aria-pressed={isFirst(c.key)}
+                    onClick={() => setFirst(c.key)}
+                  >
+                    <span className={c.side === 'red' && !isFirst(c.key) ? 'text-red-400' : ''}>
+                      {name(c.side)}
+                    </span>{' '}
+                    <span className="font-mono">{c.symbol}</span>
+                    {c.added && <span className="text-xs"> (new)</span>}
+                  </Button>
+                ))}
+              </div>
+            </div>
+          )}
         </>
       )}
       <ErrorText error={check.error} />

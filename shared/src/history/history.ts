@@ -260,12 +260,13 @@ function describeOne(
         return `Admin set result: ${who(ctx, o.winner)} wins${o.reason ? ` (${o.reason})` : ''}`;
       }
       if (e.payload.kind === 'score_corrected') {
-        const { removed, result, outcome, note } = e.payload;
+        const { removed, result, outcome, note, first } = e.payload;
         const marks = (list: (MatchEvent | undefined)[]) =>
           list.flatMap((x) => (x ? [markText(x, ctx)] : [])).join(', ');
         const changes = [
           removed.length ? `removed ${marks(removed.map((s) => bySeq.get(s)))}` : '',
           causedBy(e.seq).length ? `added ${marks(causedBy(e.seq))}` : '',
+          first ? `first point: ${marks([bySeq.get(first)])}` : '',
         ].filter(Boolean);
         const what = ctx.team ? ` of bout ${e.boutIndex + 1}` : '';
         const res = outcome
@@ -385,8 +386,10 @@ export interface ScoreLogBoutDto {
   label: string | null;
   red: string | null;
   white: string | null;
-  /** In the order they were scored. */
+  /** In the order they were scored, even when `first` was corrected to a later one. */
   marks: ScoreLogMarkDto[];
+  /** Seq of the bout's first point, the one circled; null when nothing was scored. */
+  first: number | null;
   /** Team bouts: how the bout ended. */
   result: BoutResult | null;
 }
@@ -399,6 +402,7 @@ export function scoreLog(events: readonly MatchEvent[], state: MatchState): Scor
     label: team?.bouts[i]?.label ?? null,
     red: team?.bouts[i]?.red?.name ?? null,
     white: team?.bouts[i]?.white?.name ?? null,
+    first: b.points[0]?.seq ?? null,
     marks: events.flatMap((e): ScoreLogMarkDto[] => {
       if (e.boutIndex !== i || undone.has(e.seq)) return [];
       if (e.type === 'point_scored') {
@@ -474,8 +478,8 @@ export interface ChangesContext {
 }
 
 const sameScore = (a: ScoreSummary, b: ScoreSummary) =>
-  JSON.stringify([a.red, a.white, a.hansoku, a.fusensho, a.encho]) ===
-  JSON.stringify([b.red, b.white, b.hansoku, b.fusensho, b.encho]);
+  JSON.stringify([a.red, a.white, a.hansoku, a.fusensho, a.encho, a.firstSide]) ===
+  JSON.stringify([b.red, b.white, b.hansoku, b.fusensho, b.encho, b.firstSide]);
 
 const sameResult = (a: BoutResult | null | undefined, b: BoutResult | null | undefined) =>
   a?.winner === b?.winner && a?.resultType === b?.resultType;

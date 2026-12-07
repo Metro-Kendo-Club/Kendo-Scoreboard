@@ -37,6 +37,8 @@ export interface BoutState {
   resultSeq?: number | null;
   /** The extra sudden-death bout that settles a level team match. */
   daihyosen?: boolean;
+  /** A point an admin corrected to be the bout's first; kept at the head of `points`. */
+  firstSeq?: number | null;
   /** Daihyosen only: the member each team sent out. */
   representatives?: Record<Side, LineupMember | null>;
 }
