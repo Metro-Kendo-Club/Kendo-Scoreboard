@@ -95,14 +95,8 @@ describe('bracketStandings', () => {
 describe('pageSize', () => {
   const sized = (firstRound: number) =>
     pageSize({
-      size: firstRound * 2,
-      seedingMode: 'manual',
-      generatedAt: 0,
-      entriesChanged: false,
-      started: false,
       rounds: [
         {
-          round: 1,
           label: '',
           matches: Array.from({ length: firstRound }, (_, i) => match(i + 1, 1, i, 'a', 'b')),
         },
@@ -255,6 +249,64 @@ describe('the report bracket', () => {
     expect(red('h')).toBe(7);
     // Only the winner's half of each join: Ana and Dina in the semis, Dina in the final.
     expect(red('v')).toBe(3);
+  });
+
+  /** A match made by hand, its sides the winners (or losers) of earlier matches. */
+  const handMade = (m: MatchHistoryDto, red?: number, white?: number, loser = false) => ({
+    ...m,
+    bracketId: null,
+    round: null,
+    slot: null,
+    from: {
+      red: red ? { id: red, matchNumber: red, loser } : null,
+      white: white ? { id: white, matchNumber: white, loser } : null,
+    },
+  });
+  const report = (matches: MatchHistoryDto[], final = false) =>
+    renderDivisionReport({
+      tournamentName: 'Cup',
+      divisionName: 'Teams',
+      rules: DEFAULT_RULES,
+      bracket: null,
+      matches,
+      generatedAt: new Date(0),
+      final,
+    });
+
+  it('draws matches made by hand as a bracket, with the fight for 3rd place below it', () => {
+    const ms = [
+      handMade(match(1, 1, 0, 'Ana', 'Ben', 'red')),
+      handMade(match(2, 1, 1, 'Carl', 'Dina', 'white')),
+      handMade(match(3, 2, 0, 'Ana', 'Dina', 'white'), 1, 2),
+      handMade(match(4, 2, 0, 'Ben', 'Carl', 'white'), 1, 2, true),
+    ];
+    for (const html of [report(ms), report(ms, true)]) {
+      const [main = '', third = ''] = html.split('<section class="bracket"').slice(1);
+      expect(main).toContain('>Final<');
+      expect(main).toContain('>#3<');
+      expect(main).not.toContain('>#4<');
+      expect(third).toContain('Fight for 3rd place');
+      expect(third).toContain('>#4<');
+      // Only the winner of the fight for 3rd place is 3rd, not both semi-final losers.
+      const standings = html.slice(
+        html.indexOf('class="standings"'),
+        html.indexOf('class="bracket"'),
+      );
+      expect(standings.match(/>3rd</g)).toHaveLength(1);
+      expect(standings).toContain('Carl');
+      expect(standings).not.toContain('Ben');
+    }
+  });
+
+  it('draws a side that joins a hand-made bracket later from the first column', () => {
+    const ms = [
+      handMade(match(1, 1, 0, 'Ana', 'Ben', 'red')),
+      handMade(match(2, 2, 0, null, 'Eve'), 1),
+    ];
+    const main = report(ms).split('<section class="bracket"')[1] ?? '';
+    expect(main).toContain('>Eve<');
+    expect(main).toContain('>#2<');
+    expect(main.match(/class="entrant/g)).toHaveLength(4);
   });
 });
 
