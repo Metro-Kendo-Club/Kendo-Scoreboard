@@ -1,0 +1,79 @@
+# Assigns every PR into main to its author, and labels it:
+# - area labels from changed files (.github/labeler.yml)
+# - the linked Linear issue's labels (Feature, Bug, Admin, Member…), found by MKC-<n> in the branch or title
+# - "no-linear" when the PR names no MKC issue
+# Repo secret needed for the Linear labels: LINEAR_API_KEY (Linear personal API key, read access is enough).
+# Without it the Linear step is skipped; the other labels still apply.
+name: PR labels and assignee
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, edited]
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: pr-labels-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  assign-author:
+    # Bots (e.g. Dependabot) can't be assignees.
+    if: github.event.action == 'opened' && github.event.pull_request.user.type != 'Bot'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - run: gh pr edit "${{ github.event.pull_request.number }}" --add-assignee "${{ github.event.pull_request.user.login }}"
+
+  areas:
+    if: github.event.action != 'edited'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/labeler@v7
+
+  linear:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      PR: ${{ github.event.pull_request.number }}
+      BRANCH: ${{ github.event.pull_request.head.ref }}
+      TITLE: ${{ github.event.pull_request.title }}
+      LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
+    steps:
+      - name: Apply Linear labels
+        run: |
+          ids=$(printf '%s\n%s\n' "$BRANCH" "$TITLE" | grep -oiE 'mkc-[0-9]+' | tr '[:lower:]' '[:upper:]' | sort -u || true)
+
+          if [ -z "$ids" ]; then
+            gh label create no-linear --color BFBFBF --description "PR doesn't name an MKC issue" --force
+            gh pr edit "$PR" --add-label no-linear
+            exit 0
+          fi
+          gh pr edit "$PR" --remove-label no-linear 2>/dev/null || true
+
+          if [ -z "$LINEAR_API_KEY" ]; then
+            echo "::notice::LINEAR_API_KEY not set; skipping Linear labels for $(echo $ids)"
+            exit 0
+          fi
+
+          for id in $ids; do
+            body=$(jq -n --arg id "$id" '{query: "query($id: String!) { issue(id: $id) { labels { nodes { name color } } } }", variables: {id: $id}}')
+            res=$(curl -sS https://api.linear.app/graphql \
+              -H "Authorization: $LINEAR_API_KEY" -H "Content-Type: application/json" -d "$body")
+            if [ "$(echo "$res" | jq '.data.issue')" = "null" ]; then
+              echo "::warning::Couldn't read $id from Linear: $(echo "$res" | jq -c '.errors // empty')"
+              continue
+            fi
+            echo "$res" | jq -r '.data.issue.labels.nodes[] | [.name, (.color | ltrimstr("#"))] | @tsv' |
+              while IFS=$'\t' read -r name color; do
+                gh label create "$name" --color "$color" --description "From Linear" --force
+                gh pr edit "$PR" --add-label "$name"
+              done
+          done

@@ -1,0 +1,42 @@
+# Area labels by changed files, applied by .github/workflows/pr-labels.yml.
+# Type labels (Feature, Bug, Improvement…) come from the linked Linear issue instead.
+
+server:
+  - changed-files:
+      - any-glob-to-any-file: server/**
+
+web:
+  - changed-files:
+      - any-glob-to-any-file: web/**
+
+shared:
+  - changed-files:
+      - any-glob-to-any-file: shared/**
+
+ci:
+  - changed-files:
+      - any-glob-to-any-file: .github/**
+
+docs:
+  - changed-files:
+      - all-globs-to-any-file:
+          - '**/*.md'
+          - '!AGENTS.md'
+          - '!CLAUDE.md'
+          - '!.github/**'
+
+agents:
+  - changed-files:
+      - any-glob-to-any-file:
+          - AGENTS.md
+          - CLAUDE.md
+          - .claude/**
+          - .agents/**
+          - .amp/**
+
+dependencies:
+  - changed-files:
+      - any-glob-to-any-file:
+          - package.json
+          - package-lock.json
+          - '*/package.json'
