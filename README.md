@@ -163,6 +163,8 @@ npm run lint         # ESLint
 npm run format       # Prettier
 ```
 
+**Contributing:** every change has an issue in Linear (team Metro Kendo Club, `MKC-…`) and goes through a pull request into `main`, never a direct push. Branch with the issue's Linear branch name, put `MKC-<n>` in the PR title and `Fixes MKC-<n>` in its description, and CI runs the checks above on it. The full agreement, for people and coding agents alike, is in [`AGENTS.md`](AGENTS.md).
+
 **Built with:** TypeScript, Node.js, Fastify, Socket.IO, SQLite (better-sqlite3 + Drizzle), React, Vite and Tailwind CSS. PDFs use puppeteer-core with the installed browser.
 
 **How it's organised:**
