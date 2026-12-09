@@ -1,6 +1,12 @@
 import { DEFAULT_RULES, type BracketDto, type MatchHistoryDto } from '@kendo/shared';
 import { describe, expect, it } from 'vitest';
-import { bracketStandings, pageSize, renderDivisionReport, scoreHtml } from './report-template.js';
+import {
+  bracketStandings,
+  pageSize,
+  renderDivisionReport,
+  scoreHtml,
+  type DivisionReport,
+} from './report-template.js';
 import { renderScoreSheets, unplayedMatches } from './score-sheets.js';
 
 const person = (id: number, name: string) => ({
@@ -424,7 +430,7 @@ describe('team matches in the report', () => {
     expect(html).toContain('<td class="fouls red">▲</td>');
   });
 
-  const withChanges = {
+  const withChanges: DivisionReport = {
     tournamentName: 'Cup',
     divisionName: 'Teams',
     rules: DEFAULT_RULES,
